@@ -1791,6 +1791,7 @@ const MODEL_FILES = ['archer','bomber','boss_blood','boss_clock','boss_drowned',
 //   rig 'legs'   body: |x| beyond which a vertex is a leg · hip: pivot height · band: leg spacing along z (spiders)
 //   rig 'none'   stands still (a totem)
 //   tint: how strongly pale paint takes the creature's colour (0 keeps the painted colours, as heroes do)
+//   armK: scales how far the arms swing, for wide sleeves that would rise like a sail
 //   gain: brightens that colour, for a model painted too dark to read in a dungeon · both: draw both faces
 //   hand: where the weapon hand is, for heroes
 const MODEL_DEFS = {
@@ -1802,7 +1803,7 @@ const MODEL_DEFS = {
   summoner: { rig: 'biped', robe: 0.32, hip: 0.8, leg: 0.12, sh: [0.26, 1.38], arm: 0.28, armIn: 0.26, reach: 0.5 },
   warden: { rig: 'biped', hip: 0.72, leg: 0.2, sh: [0.42, 1.36], arm: 0.35, reach: 0.4, both: true },
   villager: { rig: 'biped', hip: 0.6, leg: 0.12, sh: [0.28, 1.12], arm: 0.32, reach: 0.45, tint: 0.9 },
-  skitter: { rig: 'legs', body: 0.35, hip: 0.25, band: 0.3, gain: 3.5 },
+  skitter: { rig: 'legs', body: 0.35, hip: 0.25, band: 0.3, gain: 2 },
   hound: { rig: 'quad', hip: 0.52, leg: 0.12, mid: -0.05, front: 0.3, back: -0.42, tail: [0.62, -0.57, 0.18] },
   leaper: { rig: 'quad', hip: 0.3, leg: 0.4, mid: 0.1, front: 0.45, back: -0.35, gapIn: 0.18, gap: 0.28 },
   totem: { rig: 'none' },
@@ -1818,7 +1819,7 @@ const MODEL_DEFS = {
   boss_drowned: { rig: 'biped', hip: 0.42, leg: 0.3, sh: [0.5, 1.2], arm: 0.45, reach: 0.18, tailZ: -0.35, tint: 0 },
   boss_clock: { rig: 'biped', hip: 0.8, leg: 0.25, sh: [0.5, 1.45], arm: 0.42, reach: 0.4, tint: 0, metal: 0.25, rough: 0.6 },
   boss_gilded: { rig: 'biped', hip: 0.8, leg: 0.18, sh: [0.42, 1.45], arm: 0.38, reach: 0.55, tint: 0, metal: 0.35, rough: 0.5 },
-  boss_shore: { rig: 'biped', robe: 0.3, hip: 0.8, leg: 0.14, sh: [0.2, 1.3], arm: 0.26, armIn: 0.3, reach: 0.25, tint: 0, glow: 2 },
+  boss_shore: { rig: 'biped', robe: 0.3, hip: 0.8, leg: 0.14, sh: [0.2, 1.3], arm: 0.26, armIn: 0.3, reach: 0.25, armK: 0.4, tint: 0, glow: 2 },
   boss_blood: { rig: 'biped', robe: 0.25, hip: 0.7, leg: 0.14, sh: [0.22, 1.36], arm: 0.26, armIn: 0.3, reach: 0.4, tint: 0, glow: 2.2 },
   // a boss with a skeleton and clips (idle, walk, cast, slam, hit, death); see modelBoss() in 4-entities.js
   boss_crypt: { skel: true, file: 'regent', scale: 2.2, h: 2.3, tintCol: 0x7a3ad0 },
@@ -1854,7 +1855,7 @@ function tagLimbs(geo, D) {
       if (arm[i]) {
         const top = D.sh[1] + (D.armTop ?? 0.12), r = Math.hypot(ax - D.sh[0], y - D.sh[1], z);
         const wa = (1 - smooth01(top - 0.06, top, y)) * smooth01(D.joint ?? 0.05, (D.joint ?? 0.05) + 0.22, r);
-        if (wa > 0.001) { set(i, sx < 0 ? 3 : 4, wa, sx * D.sh[0], D.sh[1], 0); continue; }
+        if (wa > 0.001) { set(i, sx < 0 ? 3 : 4, wa * (D.armK ?? 1), sx * D.sh[0], D.sh[1], 0); continue; }
       }
       // a cape hangs behind the body from the shoulders and lifts as the hero runs
       if (cape[i]) { set(i, 5, smooth01(0.1, 0.5, D.sh[1] - y), 0, D.sh[1], D.cape); continue; }
