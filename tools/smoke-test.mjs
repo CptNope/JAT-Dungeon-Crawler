@@ -97,7 +97,7 @@ try {
   // (the bot's own softlock timer is wall-clock and trips on slow renderers, so it is reported above but not judged)
   check(seen1 > seen0 + 20 || rep.kills > 0 || rep.floors > 1, 'the hero moves and explores under bot control');
   // 4b. the crypt's rigged boss was fetched on entering the crypt; spawned, it carries a skeleton and plays its clips
-  await page.evaluate(() => window.stopBot());
+  await page.evaluate(() => { window.stopBot(); hearthdeep.P.iframes = 1e9; }); // the hero stands still for the checks below, so nothing may kill it and end the run meanwhile
   check(await page.evaluate(async () => { for (let i = 0; i < 300 && !hearthdeep.models.has('boss_crypt'); i++) await new Promise((r) => setTimeout(r, 100)); return hearthdeep.models.has('boss_crypt'); }), 'the Bone Regent model loads once the crypt is entered');
   // slow frames lower the render scale (to 0.75 only in a big window) and the canvas follows; fast frames with headroom bring it back
   check(await page.evaluate(() => { const H = hearthdeep, p = H.perf, was = p.dropped, floor = innerWidth * innerHeight > 1.6e6 ? 0.75 : 1, start = p.ratio; p.dropped = true;
