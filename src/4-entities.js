@@ -157,14 +157,17 @@ function spawnEnemy(arch, x, z, o = {}) {
   }
   if (o.boss) {
     world.remove(cr.g); cr.mats.forEach((m) => m.dispose());
-    const bc = makeCreature(B.boss.shape, B.boss.color, 0xffffff);
+    const bc = modelBoss(B.id) || makeCreature(B.boss.shape, B.boss.color, 0xffffff);
     e.mesh = bc.g; e.mats = bc.mats; e.h = bc.h; e.u = bc.u;
     const lap = Math.floor((d - 1) / (5 * BIOMES.length)); // how many times this biome has come round
     e.boss = 1; e.name = B.boss.name + (lap ? ' ' + roman(lap + 1) : '');
     e.hp = 950 * hpm; e.dmg = 15 * dm; e.xp = 400 * (1 + 0.2 * d); e.scale = 2.4; e.r = 1.25; e.spd = 2.6; e.arm = 0.1;
     e.patterns = B.boss.patterns; e.patT = 2; e.color = B.boss.color;
     e.mats[0].emissive.setHex(B.boss.color).multiplyScalar(0.25);
-    bossDress(bc.g, B.id, bc.h);
+    if (bc.model) { // a rigged model has its own colours, so the tint and rim follow its robe, not the code-built body
+      e.scale = bc.scale; e.color = bc.tint; e.tintK = bc.tintK; e.mats[0].emissive.setHex(e.color).multiplyScalar(e.tintK);
+      if (bc.mixer) { e.mixer = bc.mixer; e.clips = bc.clips; playClip(e, 'idle'); }
+    } else bossDress(bc.g, B.id, bc.h);
   }
   e.hp *= diff().hp; e.dmg *= diff().dmg; e.xp *= diff().xp;
   if (riftMod("swift")) e.spd *= 1.3;
@@ -172,7 +175,7 @@ function spawnEnemy(arch, x, z, o = {}) {
   e.maxHp = e.hp;
   e.mesh.scale.setScalar(e.scale);
   e.mesh.rotation.order = 'YXZ'; // flinch and topple tilt around the creature's own axis
-  e.u.uRim.value.set(e.boss ? e.color : e.leader ? AURAS[e.aura].col : e.champ ? EAFF[e.aff[0]].col : B.torch).multiplyScalar(e.boss ? 0.5 : e.leader ? 0.5 : e.champ ? 0.42 : 0.2);
+  e.u.uRim.value.set(e.boss ? e.color : e.leader ? AURAS[e.aura].col : e.champ ? EAFF[e.aff[0]].col : B.torch).multiplyScalar(e.boss ? (e.tintK < 0.1 ? 0.2 : 0.5) : e.leader ? 0.5 : e.champ ? 0.42 : 0.2);
   e.mesh.position.set(x, 0, z);
   world.add(e.mesh);
   if (e.leader) e.label = addLabel(e.name, x, 3, z, 'lead', e);
@@ -384,7 +387,7 @@ function updEnemy(e, dt) {
   const cur = e.mesh.rotation.y; e.mesh.rotation.y = cur + angDiff(e.face, cur) * Math.min(1, dt * 12);
   const windGlow = e.wind > 0 || e.windCharge > 0;
   if (e.flashT > 0 || windGlow) { e.flashT -= dt; e.mats[0].emissive.setHex(windGlow && !(e.flashT > 0) ? 0x663322 : 0xffffff).multiplyScalar(windGlow ? 0.5 : 0.8); }
-  else if (!(e.fuse > 0)) e.mats[0].emissive.setHex(e.leader ? AURAS[e.aura].col : e.champ ? EAFF[e.aff[0]].col : e.boss ? e.color : 0x000000).multiplyScalar(e.leader ? 0.25 : e.champ ? 0.35 : e.boss ? 0.25 : 0);
+  else if (!(e.fuse > 0)) e.mats[0].emissive.setHex(e.leader ? AURAS[e.aura].col : e.champ ? EAFF[e.aff[0]].col : e.boss ? e.color : 0x000000).multiplyScalar(e.leader ? 0.25 : e.champ ? 0.35 : e.boss ? (e.tintK ?? 0.25) : 0);
   // flinch: lean back and squash for a moment after a hit
   e.hitT = Math.max(0, (e.hitT || 0) - dt);
   const fk = e.hitT / 0.16;
@@ -394,6 +397,7 @@ function updEnemy(e, dt) {
   for (const c of e.mesh.children) { if (c.userData.float) c.position.y = 1.0 + Math.sin(e.bob) * 0.1; if (c.userData.spin) c.rotation.y += dt * 2; }
   // limbs: walk cycle from ground speed, arm raised during a wind-up and brought down on the strike
   const gs = Math.hypot(mx, mz), u = e.u;
+  if (e.mixer) animModel(e, dt, gs);
   u.uWalk.value += dt * (2.2 + gs * 2.4) * (gs > 0.1 ? 1 : 0);
   u.uAmp.value = lerp(u.uAmp.value, gs > 0.1 ? Math.min(0.75, 0.25 + gs * 0.12) : 0, Math.min(1, dt * 8));
   e.strikeT -= dt;
@@ -431,6 +435,55 @@ function separate() {
     const dx = a.x - P.x, dz = a.z - P.z, rr = a.r + P.r, d2 = dx * dx + dz * dz;
     if (d2 < rr * rr && d2 > 1e-6) { const d = Math.sqrt(d2); a.x += dx / d * (rr - d); a.z += dz / d * (rr - d); }
   }
+}
+
+// ================= rigged boss models =================
+// A boss with a skeleton and clips (idle, walk, cast, slam, hit, death) replaces the code-built boss once its model
+// has loaded; without it the boss is built from code as before. ?boss=code forces the code-built one.
+function modelBoss(bid) {
+  if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('boss') === 'code') return null;
+  const M = MODELS.get('boss_' + bid);
+  if (!M || !M.gltf) return null;
+  const D = M.def, root = MODELS.clone(M.gltf.scene), u = limbU(), conv = new Map();
+  let body = null;
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    if (!o.isSkinnedMesh) { o.visible = false; return; }
+    o.frustumCulled = false; o.castShadow = false; o.receiveShadow = false; // the blob shadow grounds it; a skinned shadow pass costs more than it shows
+    const swap = (sm) => {
+      if (conv.has(sm)) return conv.get(sm);
+      const m = limbMat(sm.color.getHex(), { metal: sm.metalness, rough: sm.roughness, map: sm.map || undefined }, u);
+      m.side = THREE.DoubleSide;
+      body = body || m; conv.set(sm, m); return m;
+    };
+    o.material = Array.isArray(o.material) ? o.material.map(swap) : swap(o.material);
+  });
+  const lits = [...conv.values()];
+  const g = new THREE.Group(); g.add(root);
+  const mixer = new THREE.AnimationMixer(root), clips = {};
+  for (const c of M.gltf.animations) clips[c.name] = mixer.clipAction(c);
+  return { g, mats: [body, lits[1] || body], h: D.h, u, mixer: M.gltf.animations.length ? mixer : null, clips, scale: D.scale, model: true, tint: D.tintCol, tintK: 0.04 };
+}
+const ONE_SHOT = { cast: 1, slam: 1, hit: 1, death: 1 };
+function playClip(e, name, fade = 0.2) {
+  const next = e.clips && e.clips[name];
+  if (!next || e.clip === name) return;
+  const cur = e.clips[e.clip];
+  next.reset(); next.enabled = true; next.setEffectiveWeight(1);
+  if (ONE_SHOT[name]) { next.setLoop(THREE.LoopOnce, 1); next.clampWhenFinished = true; } else next.setLoop(THREE.LoopRepeat, Infinity);
+  next.play();
+  if (cur) cur.crossFadeTo(next, fade, false);
+  e.clip = name;
+}
+function animModel(e, dt, gs) {
+  const cur = e.clips[e.clip], busy = cur && ONE_SHOT[e.clip] && cur.isRunning();
+  if (e.cd > (e.cdPrev || 0) + 0.5) playClip(e, 'slam', 0.12); // a fresh melee swing
+  else if (e.casting || e.wind > 0 || e.windCharge > 0) { if (e.clip !== 'cast' && e.clip !== 'slam') playClip(e, 'cast', 0.15); }
+  else if (e.hitT > 0.12 && !busy) playClip(e, 'hit', 0.05);
+  else if (!busy) playClip(e, gs > 0.1 ? 'walk' : 'idle', 0.25);
+  if (e.clips.walk) e.clips.walk.timeScale = 0.6 + gs * 0.25;
+  e.cdPrev = e.cd;
+  e.mixer.update(dt);
 }
 
 // ================= bosses =================

@@ -576,6 +576,9 @@ const sources = ['./vendor/three.module.js', 'https://cdn.jsdelivr.net/npm/three
 let T = null;
 for (const u of sources) { try { T = await import(u); break; } catch (err) { console.warn('three.js failed to load from', u); } }
 if (!T) { document.querySelector('.tag').textContent = 'The 3D engine could not load. Check your connection and reload the page.'; }
-else window.hearthdeep = window.startHearthdeep(T);
+else {
+  window.hearthdeep = window.startHearthdeep(T);
+  import('./vendor/three.gltf.js').then(({ GLTFLoader, clone }) => { const gl = new GLTFLoader(); window.hearthdeep.models.attach({ load: (u) => gl.loadAsync(u), clone, base: 'models/' }); }).catch((err) => console.warn('Painted models unavailable', err));
+}
 </script>
 </body></html>

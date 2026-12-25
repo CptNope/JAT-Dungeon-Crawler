@@ -561,7 +561,7 @@ function applyMeta(s) {
 function lootItem(il, o) { const it = genItem(il, o); return maybeAscend(it.rarity === 4 && chance(0.4) ? makeSetItem(il) : it, il, (RUN && RUN.rift ? Math.min(0.08, (RUN.rift.tier || 0) * 0.003) : 0)); }
 // ================= settings =================
 const SET_KEY = 'hearthdeep.settings.v1';
-const SET = (() => { const d = { cam: 'top', q: 'high', sens: 1, music: true, shake: true, hints: true, slot: 0, haptics: true, motion: false, battery: false, cb: 'default', ui: 1 }; try { return Object.assign(d, JSON.parse(localStorage.getItem(SET_KEY) || '{}')); } catch (err) { return d; } })();
+const SET = (() => { const d = { cam: 'top', q: 'high', sens: 1, music: true, shake: true, hints: true, slot: 0, haptics: true, motion: false, battery: false, cb: 'default', ui: 1, models: true }; try { return Object.assign(d, JSON.parse(localStorage.getItem(SET_KEY) || '{}')); } catch (err) { return d; } })();
 function saveSettings() { try { localStorage.setItem(SET_KEY, JSON.stringify(SET)); } catch (err) { /* storage unavailable */ } }
 
 // ================= renderer, scene, camera =================
@@ -724,6 +724,7 @@ const G = {
   taper: new THREE.CylinderGeometry(0.32, 0.5, 1, 10),
   cone: new THREE.ConeGeometry(0.5, 1, 14),
   cone4: new THREE.ConeGeometry(0.5, 1, 4),
+  cone6: new THREE.ConeGeometry(0.5, 1, 6),
   oct: new THREE.OctahedronGeometry(0.5, 0),
   ico: new THREE.IcosahedronGeometry(0.5, 0),
   ico1: new THREE.IcosahedronGeometry(0.5, 1),
@@ -973,7 +974,7 @@ function worldMat(tex, color, kind, scale, o = {}) {
 }
 // Creature and hero materials: arms, legs and capes swing in the vertex shader, driven by per-entity
 // uniforms, so a whole creature stays one merged geometry per material (two or three draw calls).
-function limbU() { return { uWalk: { value: 0 }, uAmp: { value: 0 }, uArmR: { value: 0 }, uArmL: { value: 0 }, uArmRY: { value: 0 }, uRim: { value: new THREE.Color(0, 0, 0) } }; }
+function limbU() { return { uWalk: { value: 0 }, uAmp: { value: 0 }, uArmR: { value: 0 }, uArmL: { value: 0 }, uArmRY: { value: 0 }, uRim: { value: new THREE.Color(0, 0, 0) }, uTint: { value: new THREE.Color(1, 1, 1) }, uTintK: { value: 0 }, uGlow: { value: 0 } }; }
 function limbMat(color, o = {}, u) {
   const m = new THREE.MeshStandardMaterial({ color, roughness: o.rough ?? 0.72, metalness: o.metal ?? 0.05 });
   if (o.map) { m.map = o.map; }
@@ -981,13 +982,27 @@ function limbMat(color, o = {}, u) {
   if (o.emissive) { m.emissive.set(color); m.emissiveIntensity = o.emissive; }
   u = u || limbU();
   m.userData.u = u;
+  // o.model: a painted model (see 2b-models.js). Its limbs bend softly (aBend fades the swing out across a joint), its
+  // pale, unsaturated paint takes the creature's colour while saturated paint keeps its own, and bright saturated
+  // paint (eyes, runes) glows.
+  if (o.model) m.defines.HD_MODEL = '';
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u);
     // rim light: a fresnel glow on silhouettes keeps characters readable against dark rooms
-    sh.fragmentShader = 'uniform vec3 uRim;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+    sh.fragmentShader = 'uniform vec3 uRim, uTint;\nuniform float uTintK, uGlow;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      #ifdef HD_MODEL
+        float hdMx = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)), hdMn = min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b));
+        float hdSat = hdMx > 0.001 ? (hdMx - hdMn) / hdMx : 0.0;
+        vec3 hdPaint = diffuseColor.rgb;
+        float hdLum = dot(hdPaint, vec3(0.2126, 0.7152, 0.0722));
+        diffuseColor.rgb = mix(hdPaint, min(uTint * hdLum * 1.9, vec3(1.0)), (1.0 - smoothstep(0.38, 0.6, hdSat)) * uTintK);
+      #endif`).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      #ifdef HD_MODEL
+        totalEmissiveRadiance += hdPaint * smoothstep(0.8, 0.95, hdSat) * smoothstep(0.6, 0.9, hdMx) * uGlow;
+      #endif
       float hdF = 1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
       totalEmissiveRadiance += uRim * hdF * hdF * hdF * 2.2;`);
-    sh.vertexShader = 'attribute float aLimb;\nattribute vec3 aPivot;\nuniform float uWalk, uAmp, uArmR, uArmL, uArmRY;\n' + sh.vertexShader
+    sh.vertexShader = 'attribute float aLimb;\nattribute vec3 aPivot;\n#ifdef HD_MODEL\nattribute float aBend;\n#endif\nuniform float uWalk, uAmp, uArmR, uArmL, uArmRY;\n' + sh.vertexShader
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
         float hdA = 0.0; float hdS0 = sin(uWalk);
         if (aLimb > 0.5) {
@@ -997,16 +1012,23 @@ function limbMat(color, o = {}, u) {
           else if (aLimb < 4.5) hdA = abs(uArmR) > 0.001 ? uArmR : hdS0 * uAmp * 0.7;
           else hdA = 0.12 + uAmp * 0.55 + sin(uWalk * 0.5) * 0.06;
         }
+        #ifdef HD_MODEL
+          hdA *= aBend;
+        #endif
         float hdC = cos(hdA), hdSn = sin(hdA);
         // the weapon arm can also swing sideways (yaw after pitch, matching an Euler 'YXZ' on the CPU)
-        float hdY = (aLimb > 3.5 && aLimb < 4.5) ? uArmRY : 0.0; float hdYC = cos(hdY), hdYS = sin(hdY);
+        float hdY = (aLimb > 3.5 && aLimb < 4.5) ? uArmRY : 0.0;
+        #ifdef HD_MODEL
+          hdY *= aBend;
+        #endif
+        float hdYC = cos(hdY), hdYS = sin(hdY);
         objectNormal = vec3(objectNormal.x, objectNormal.y * hdC - objectNormal.z * hdSn, objectNormal.y * hdSn + objectNormal.z * hdC);
         objectNormal = vec3(objectNormal.x * hdYC + objectNormal.z * hdYS, objectNormal.y, -objectNormal.x * hdYS + objectNormal.z * hdYC);`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         if (aLimb > 0.5) { vec3 hdP = transformed - aPivot; hdP = vec3(hdP.x, hdP.y * hdC - hdP.z * hdSn, hdP.y * hdSn + hdP.z * hdC);
           transformed = aPivot + vec3(hdP.x * hdYC + hdP.z * hdYS, hdP.y, -hdP.x * hdYS + hdP.z * hdYC); }`);
   };
-  m.customProgramCacheKey = () => 'hd-limb' + (o.map ? '-m' : '') + (o.nmap ? '-n' : '');
+  m.customProgramCacheKey = () => 'hd-limb' + (o.map ? '-m' : '') + (o.nmap ? '-n' : '') + (o.model ? '-p' : '');
   return m;
 }
 // the same arm angle on the CPU, for weapons held in an animated hand
@@ -1176,6 +1198,176 @@ function updBlobs() {
   for (const v of villagers) if (v.mesh.visible && Math.abs(v.x - P.x) < 24 && Math.abs(v.z - P.z) < 24) put(v.x, v.z, 0.4);
   blobs.count = n; blobs.instanceMatrix.needsUpdate = true;
 }
+const MODEL_FILES = ['archer','bomber','brute','caster','grunt','hero_mage','hero_necro','hero_ranger','hero_warrior','hound','leaper','regent','skitter','summoner','totem','villager','warden'];
+// ================= painted models =================
+// Painted .glb models (TRELLIS.2 from concept art, shrunk by tools/models/shrink.mjs) stand in for the code-built
+// creatures and heroes once they have downloaded. Nothing waits for them: a creature is built from code at once and
+// swapped in place when its model arrives, and the game plays the same with no models at all (offline single file,
+// "Painted models: Off", a failed download).
+//
+// A model is one mesh with one texture, so one draw call. It has no skeleton: tagLimbs() gives every vertex the
+// same aLimb / aPivot tags the code-built creatures carry, plus aBend, which fades the swing out across the joint
+// so a continuous skin bends instead of tearing. The limb shader in 2-render.js then walks it like everything else.
+//
+// MODEL_DEFS: sizes are metres in the model's own space (feet on y = 0, facing +z, x = 0 down the middle).
+//   rig 'biped'  hip: leg pivot height · leg: leg pivot |x| · sh: [|x|, y] shoulder pivot · arm: |x| beyond which a
+//                vertex below the shoulder top belongs to the arm · robe: true keeps the legs still (a long skirt)
+//                back: arms start in front of this z (a keg on the back is not an arm)
+//                cape: everything behind this z and below the collar is a cape (above hem, clear of the boot heels) · reach: the lowest an arm hangs
+//   rig 'quad'   hip: leg pivot height · leg: |x| · mid: z that splits front legs from back · front, back: leg pivot z
+//                tail: [pivot y, z it starts behind, lowest y] or none
+//   rig 'legs'   body: |x| beyond which a vertex is a leg · hip: pivot height · band: leg spacing along z (spiders)
+//   rig 'none'   stands still (a totem)
+//   tint: how strongly pale paint takes the creature's colour (0 keeps the painted colours, as heroes do)
+//   gain: brightens that colour, for a model painted too dark to read in a dungeon · both: draw both faces
+//   hand: where the weapon hand is, for heroes
+const MODEL_DEFS = {
+  grunt: { rig: 'biped', hip: 0.56, leg: 0.2, sh: [0.44, 1.2], arm: 0.39 },
+  archer: { rig: 'biped', hip: 0.85, leg: 0.12, sh: [0.24, 1.3], arm: 0.27 },
+  brute: { rig: 'biped', hip: 0.42, leg: 0.26, sh: [0.55, 1.15], arm: 0.47 },
+  caster: { rig: 'biped', robe: true, hip: 0.7, leg: 0.12, sh: [0.3, 1.22], arm: 0.34 },
+  bomber: { rig: 'biped', hip: 0.3, leg: 0.2, sh: [0.38, 0.98], arm: 0.43, back: -0.2 },
+  summoner: { rig: 'biped', robe: true, hip: 0.8, leg: 0.12, sh: [0.26, 1.38], arm: 0.28, armIn: 0.26, reach: 0.5 },
+  warden: { rig: 'biped', hip: 0.74, leg: 0.2, sh: [0.45, 1.4], arm: 0.38, reach: 0.42, both: true },
+  villager: { rig: 'biped', hip: 0.6, leg: 0.12, sh: [0.28, 1.12], arm: 0.32, reach: 0.45, tint: 0.9 },
+  skitter: { rig: 'legs', body: 0.35, hip: 0.25, band: 0.3, gain: 3.5 },
+  hound: { rig: 'quad', hip: 0.52, leg: 0.12, mid: -0.05, front: 0.3, back: -0.42, tail: [0.62, -0.57, 0.18] },
+  leaper: { rig: 'quad', hip: 0.3, leg: 0.4, mid: 0.1, front: 0.45, back: -0.35, gapIn: 0.18, gap: 0.28 },
+  totem: { rig: 'none' },
+  hero_warrior: { rig: 'biped', hip: 0.84, leg: 0.13, sh: [0.3, 1.3], arm: 0.29, cape: -0.1, hem: 0.27, reach: 0.6, tint: 0, hand: [0.46, 0.76, 0.05] },
+  hero_ranger: { rig: 'biped', hip: 0.8, leg: 0.12, sh: [0.27, 1.26], arm: 0.3, cape: -0.1, hem: 0.3, reach: 0.52, tint: 0, hand: [0.4, 0.63, 0.06] },
+  hero_mage: { rig: 'biped', robe: true, hip: 0.74, leg: 0.13, sh: [0.27, 1.36], arm: 0.31, armIn: 0.3, reach: 0.6, tint: 0, hand: [0.47, 0.76, 0.05] },
+  hero_necro: { rig: 'biped', robe: true, hip: 0.74, leg: 0.13, sh: [0.27, 1.25], arm: 0.3, armIn: 0.28, reach: 0.5, tint: 0, hand: [0.44, 0.66, 0.1] },
+  // bosses with a skeleton and clips (idle, walk, cast, slam, hit, death); see modelBoss() in 4-entities.js
+  boss_crypt: { skel: true, file: 'regent', scale: 2.2, h: 2.3, tintCol: 0x7a3ad0 },
+};
+const MODEL_LIST = Object.keys(MODEL_DEFS).filter((n) => !MODEL_FILES || MODEL_FILES.includes(MODEL_DEFS[n].file || n));
+
+function smooth01(a, b, x) { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); }
+function tagLimbs(geo, D) {
+  const P = geo.attributes.position, n = P.count;
+  const limb = new Float32Array(n), piv = new Float32Array(n * 3), bend = new Float32Array(n);
+  const S = D.soft ?? 0.07;
+  const set = (i, L, w, px, py, pz) => { limb[i] = L; bend[i] = w; piv[i * 3] = px; piv[i * 3 + 1] = py; piv[i * 3 + 2] = pz; };
+  // Arms. Above the armpit an arm is whatever lies outside the arm line; below it, a hanging forearm and fist curl
+  // in past that line, so the arm is grown down the mesh from there instead: every vertex joined to it by an edge
+  // belongs to it. A band just under the armpit is closed to that growth, so it cannot cross into the flank. Vertices are matched by position, because UV seams split them.
+  const arm = new Uint8Array(n), cape = new Uint8Array(n);
+  if (D.rig === 'biped') {
+    const ids = new Int32Array(n), seen = new Map(), near = [];
+    for (let i = 0; i < n; i++) { const k = Math.round(P.getX(i) * 400) + ',' + Math.round(P.getY(i) * 400) + ',' + Math.round(P.getZ(i) * 400); let id = seen.get(k); if (id === undefined) { id = near.length; seen.set(k, id); near.push([]); } ids[i] = id; }
+    const I = geo.index.array;
+    for (let t = 0; t < I.length; t += 3) for (let e = 0; e < 3; e++) { const a = ids[I[t + e]], b = ids[I[t + (e + 1) % 3]]; near[a].push(b); near[b].push(a); }
+    const top = D.sh[1] + (D.armTop ?? 0.12), pit = D.pit ?? D.sh[1] - 0.22, inner = D.armIn ?? D.arm - 0.24;
+    const side = new Int8Array(near.length), ok = new Uint8Array(near.length), stack = [];
+    // a cape is whatever hangs behind the cape line below the collar; marked first so the arms do not claim its edges
+    if (D.cape != null) for (let i = 0; i < n; i++) if (P.getZ(i) < D.cape && P.getY(i) < D.sh[1] - (D.collar ?? 0.1) && P.getY(i) > (D.hem ?? 0)) cape[i] = 1;
+    for (let i = 0; i < n; i++) { const ax = Math.abs(P.getX(i)), y = P.getY(i); if (cape[i]) continue; if (y < pit - 0.15 && y > (D.reach ?? 0) && ax > inner) ok[ids[i]] = 1; if (ax > D.arm && y < top && y > pit - 0.15 && P.getZ(i) > (D.back ?? -9) && !side[ids[i]]) { side[ids[i]] = P.getX(i) < 0 ? -1 : 1; stack.push(ids[i]); } }
+    while (stack.length) { const a = stack.pop(); for (const b of near[a]) if (!side[b] && ok[b]) { side[b] = side[a]; stack.push(b); } }
+    for (let i = 0; i < n; i++) if (side[ids[i]] && !cape[i] && (P.getX(i) < 0 ? -1 : 1) === side[ids[i]]) arm[i] = 1;
+  }
+  for (let i = 0; i < n; i++) {
+    const x = P.getX(i), y = P.getY(i), z = P.getZ(i), ax = Math.abs(x), sx = x < 0 ? -1 : 1;
+    if (D.rig === 'biped') {
+      if (arm[i]) {
+        const top = D.sh[1] + (D.armTop ?? 0.12), r = Math.hypot(ax - D.sh[0], y - D.sh[1], z);
+        const wa = (1 - smooth01(top - 0.06, top, y)) * smooth01(D.joint ?? 0.05, (D.joint ?? 0.05) + 0.22, r);
+        if (wa > 0.001) { set(i, sx < 0 ? 3 : 4, wa, sx * D.sh[0], D.sh[1], 0); continue; }
+      }
+      // a cape hangs behind the body from the shoulders and lifts as the hero runs
+      if (cape[i]) { set(i, 5, smooth01(0.1, 0.5, D.sh[1] - y), 0, D.sh[1], D.cape); continue; }
+      if (D.robe) continue;
+      // a leg bends across a band at hip height; the strip down the middle (a loincloth, a tabard) stays put
+      const wl = (1 - smooth01(D.hip - S, D.hip + S, y)) * smooth01(0.0, D.gap ?? 0.04, ax);
+      if (wl > 0.001) set(i, sx < 0 ? 1 : 2, wl, sx * D.leg, D.hip, 0);
+    } else if (D.rig === 'quad') {
+      if (D.tail && z < D.tail[1] + S && y > (D.tail[2] ?? D.hip)) { const w = 1 - smooth01(D.tail[1] - S, D.tail[1] + S, z); if (w > 0.001) { set(i, 5, w * 0.6, 0, D.tail[0], D.tail[1]); continue; } }
+      const wl = (1 - smooth01(D.hip - S, D.hip + S, y)) * smooth01(D.gapIn ?? 0.01, D.gap ?? 0.05, ax); // a low belly between the legs stays put
+      // diagonal pairs share a tag, so the walk reads as a trot
+      if (wl > 0.001) { const front = z > D.mid; set(i, (sx < 0) === front ? 1 : 2, wl, sx * D.leg, D.hip, front ? (D.front ?? 0.3) : (D.back ?? -0.3)); }
+    } else if (D.rig === 'legs') {
+      const w = smooth01(D.body - S, D.body + S, ax);
+      // each vertex swings round its own spot on the body's edge, so a leg sweeps forward and back; neighbours alternate
+      if (w > 0.001) { const band = Math.floor((z + 4) / (D.band ?? 0.22)); set(i, (band % 2 === 0) === (sx < 0) ? 1 : 2, w * 0.7, sx * D.body, D.hip, z); }
+    }
+  }
+  geo.setAttribute('aLimb', new THREE.BufferAttribute(limb, 1));
+  geo.setAttribute('aPivot', new THREE.BufferAttribute(piv, 3));
+  geo.setAttribute('aBend', new THREE.BufferAttribute(bend, 1));
+  return geo;
+}
+
+const MODELS = (() => {
+  const got = new Map(), pending = new Set(), failed = new Set(), waiting = [], swaps = [];
+  let io = null, busy = 0, dead = false;
+  const on = () => SET.models !== false && !!MODEL_LIST.length && !dead;
+  function prep(name, gltf) {
+    const D = MODEL_DEFS[name];
+    if (D.skel) return { def: D, gltf };
+    let src = null;
+    gltf.scene.updateMatrixWorld(true);
+    gltf.scene.traverse((o) => { if (o.isMesh && !src) src = o; });
+    const geo = src.geometry.clone(); geo.applyMatrix4(src.matrixWorld);
+    for (const k of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv'].includes(k)) geo.deleteAttribute(k);
+    if (!geo.attributes.normal) geo.computeVertexNormals();
+    tagLimbs(geo, D); geo.computeBoundingBox(); geo.computeBoundingSphere();
+    geo.boundingSphere.radius *= 1.35; // limbs swing outside the rest pose
+    const map = src.material.map || null;
+    if (map) { map.anisotropy = 4; }
+    return { def: D, geo, map, h: geo.boundingBox.max.y };
+  }
+  function pump() {
+    while (io && busy < 2 && waiting.length) {
+      const name = waiting.shift(); busy++;
+      io.load(io.base + (MODEL_DEFS[name].file || name) + '.glb').then((g) => { got.set(name, prep(name, g)); }, (err) => { failed.add(name); console.warn('Hearthdeep: model ' + name + ' did not load; the code-built one stays.', err && err.message); })
+        .then(() => {
+          busy--; pending.delete(name);
+          // nothing loads and two have failed: the models cannot be reached from here (offline, a blocked host), so stop asking
+          if (!got.size && failed.size >= 2) { dead = true; waiting.length = 0; pending.clear(); swaps.length = 0; return; }
+          if (got.has(name)) arrived(name); pump();
+        });
+    }
+  }
+  function load(name, first) {
+    if (!on() || !MODEL_LIST.includes(name) || got.has(name) || pending.has(name) || failed.has(name)) return;
+    pending.add(name); if (first) waiting.unshift(name); else waiting.push(name);
+    pump();
+  }
+  // creatures built from code while their model was on its way are swapped where they stand
+  function arrived(name) {
+    for (let i = swaps.length - 1; i >= 0; i--) {
+      const s = swaps[i];
+      if (s.name !== name) continue;
+      swaps.splice(i, 1);
+      if (s.g.parent) s.swap();
+    }
+    if (MODELS.onLoad) MODELS.onLoad(name);
+  }
+  return {
+    attach(o) { io = o; pump(); },
+    get(name, first) { if (!on()) return null; const m = got.get(name); if (!m) load(name, first); return m || null; },
+    has: (name) => on() && got.has(name),
+    later(name, g, swap) { if (on() && pending.has(name)) { if (swaps.length > 400) swaps.splice(0, 200); swaps.push({ name, g, swap }); } },
+    warm(names) { for (const n of names || MODEL_LIST) if (names || !MODEL_DEFS[n].skel) load(n); }, // bosses are fetched when their biome is entered
+    clone: (scene) => io.clone(scene),
+    get on() { return on(); },
+    get count() { return got.size; },
+    list: MODEL_LIST,
+    onLoad: null,
+  };
+})();
+
+// one mesh and one material for a painted creature or hero; u carries the walk and the colour
+function modelMesh(M, u, color) {
+  const D = M.def;
+  if (color != null && (D.tint ?? 1) > 0) { u.uTint.value.set(color).multiplyScalar(D.gain ?? 1); u.uTintK.value = D.tint ?? 1; }
+  u.uGlow.value = D.glow ?? 1.6;
+  const m = limbMat(0xffffff, { rough: D.rough ?? 0.8, metal: D.metal ?? 0.04, map: M.map, model: 1 }, u);
+  if (D.both) m.side = THREE.DoubleSide; // a mesh that came out with holes shows its inside instead of the room behind
+  const me = new THREE.Mesh(M.geo, m);
+  me.castShadow = me.userData.cs = true; me.userData.base = 1;
+  return me;
+}
 // ================= creatures =================
 // Templates are built once per kind from tagged parts (limb 1-2 legs, 3-4 arms, 5 cape), merged per
 // material role, and shared; each creature gets its own two materials so it can flash, tint and walk.
@@ -1193,14 +1385,32 @@ function makeCreature(kind, color, eyeCol, opts = {}) {
   const T = creatureCache.get(kind);
   const g = new THREE.Group();
   const u = limbU(); u.uWalk.value = rand(0, 6);
-  // body takes a light grain map (brightened to compensate) and both take a bump map, so surfaces read as hide, cloth and iron
-  const body = limbMat(new THREE.Color(color).multiplyScalar(1.22).getHex(), { rough: opts.rough ?? 0.7, metal: opts.metal ?? 0.05, map: TEX.plaster.map, nmap: TEX.plaster.normal, ns: 0.9 }, u);
-  const dark = limbMat(new THREE.Color(color).multiplyScalar(0.45).getHex(), { rough: 0.5, metal: 0.4, nmap: TEX.brick.normal, ns: 0.35 }, u);
-  const eye = mat(eyeCol || 0xffe08a, 3);
-  const map = new Map([[ROLE_BODY, body], [ROLE_DARK, dark], [ROLE_EYE, eye], [ROLE_GLOW, mat(eyeCol || 0xb48cff, 3)]]);
-  for (const p of T.parts) { const m = new THREE.Mesh(p.geometry, map.get(p.material) || p.material); m.castShadow = m.userData.cs = p.material === ROLE_BODY || p.material === ROLE_DARK; g.add(m); } // only the bulk casts shadows
-  for (const l of T.live) { const o = new THREE.Mesh(l.geo, map.get(ROLE_GLOW)); o.position.copy(l.pos); o.scale.copy(l.scale); o.rotation.copy(l.rot); o.userData = { ...l.ud }; delete o.userData.live; g.add(o); }
-  return { g, mats: [body, dark], h: T.h, u };
+  const glow = mat(eyeCol || 0xb48cff, 3), mats = [];
+  const M = MODELS.get(kind);
+  if (M) { const me = modelMesh(M, u, color); mats.push(me.material, me.material); g.add(me); } // a painted model: one mesh, one draw call
+  else {
+    // body takes a light grain map (brightened to compensate) and both take a bump map, so surfaces read as hide, cloth and iron
+    const body = limbMat(new THREE.Color(color).multiplyScalar(1.22).getHex(), { rough: opts.rough ?? 0.7, metal: opts.metal ?? 0.05, map: TEX.plaster.map, nmap: TEX.plaster.normal, ns: 0.9 }, u);
+    const dark = limbMat(new THREE.Color(color).multiplyScalar(0.45).getHex(), { rough: 0.5, metal: 0.4, nmap: TEX.brick.normal, ns: 0.35 }, u);
+    const eye = mat(eyeCol || 0xffe08a, 3);
+    const map = new Map([[ROLE_BODY, body], [ROLE_DARK, dark], [ROLE_EYE, eye], [ROLE_GLOW, glow]]);
+    mats.push(body, dark);
+    for (const p of T.parts) { const m = new THREE.Mesh(p.geometry, map.get(p.material) || p.material); m.castShadow = m.userData.cs = p.material === ROLE_BODY || p.material === ROLE_DARK; m.userData.base = 1; g.add(m); } // only the bulk casts shadows
+    // its painted model is still downloading: when it lands, the code-built body is swapped for it where it stands
+    MODELS.later(kind, g, () => {
+      const N = MODELS.get(kind); if (!N) return;
+      const base = g.children.filter((c) => c.userData.base);
+      for (const c of base) g.remove(c);
+      const me = modelMesh(N, u, color), old = mats[0];
+      me.castShadow = base.some((c) => c.castShadow);
+      me.material.emissive.copy(old.emissive); me.material.emissiveIntensity = old.emissiveIntensity;
+      mats[0].dispose(); mats[1].dispose(); mats[0] = mats[1] = me.material;
+      if (typeof levelDisp !== 'undefined') levelDisp.push(me.material);
+      g.add(me);
+    });
+  }
+  for (const l of T.live) { const o = new THREE.Mesh(l.geo, glow); o.position.copy(l.pos); o.scale.copy(l.scale); o.rotation.copy(l.rot); o.userData = { ...l.ud }; delete o.userData.live; g.add(o); }
+  return { g, mats, h: T.h, u };
 }
 function buildCreatureTemplate(kind) {
   const g = new THREE.Group();
@@ -1408,6 +1618,15 @@ function makeHero(k) { // k: build another class's hero (a party member); withou
   const leather = limbMat(0x6a4630, { rough: 0.75, map: TEX.plaster.map, nmap: TEX.plaster.normal, ns: 0.8 }, u), hair = limbMat(0x2e2018, { rough: 0.9, nmap: TEX.wood.normal, ns: 0.8 }, u), gold = limbMat(0xe0aa50, { metal: 1, rough: 0.35 }, u);
   const g = new THREE.Group();
   const P = (geo, m, sx, sy, sz, x, y, z, limb, pv) => { const o = mesh(geo, m, sx, sy, sz, x, y, z); if (limb) { o.userData.limb = limb; o.userData.pivot = new THREE.Vector3(...pv); } g.add(o); return o; };
+  const M = MODELS.get('hero_' + ck, true);
+  if (M) { // a painted hero: the model, plus the same gear glows the code-built hero wears
+    if (S) addGearLook(P, u, ck);
+    const out = new THREE.Group(); out.add(modelMesh(M, u));
+    for (const p of bakeByMaterial(g)) { const m = new THREE.Mesh(p.geometry, p.material); out.add(m); }
+    const D = M.def, shoulder = new THREE.Group(); shoulder.rotation.order = 'YXZ'; shoulder.position.set(D.sh[0], D.sh[1], 0); out.add(shoulder);
+    const hand = new THREE.Group(); hand.position.set(D.hand[0] - D.sh[0], D.hand[1] - D.sh[1], D.hand[2]); hand.rotation.x = 0.5; shoulder.add(hand);
+    return { g: out, hand, shoulder, u };
+  }
   for (const s of [-1, 1]) { const L = s < 0 ? 1 : 2, pv = [s * 0.13, 0.56, 0]; P(G.box, cloth, 0.17, 0.32, 0.19, s * 0.13, 0.4, 0, L, pv); P(G.box, leather, 0.19, 0.26, 0.21, s * 0.13, 0.13, 0.01, L, pv); P(G.box, leather, 0.2, 0.06, 0.28, s * 0.13, 0.03, 0.05, L, pv); }
   P(G.box, leather, 0.5, 0.12, 0.32, 0, 0.6, 0); P(G.box, gold, 0.1, 0.08, 0.04, 0, 0.6, 0.17);
   P(G.taper, steel, 0.56, 0.5, 0.36, 0, 0.9, 0);
@@ -1603,6 +1822,16 @@ function clearWorld() {
   FLAME_MATS.length = 1;
 }
 function instanced(geo, material, list, o = {}) {
+  // o.cell: split a big scatter into a grid of instanced meshes. One InstancedMesh is culled as a whole, so a town's
+  // worth of trees and grass in one mesh is drawn (and drawn again into the sun's shadow map) even when nearly all
+  // of it is off screen; in cells, only the cells in view are.
+  if (o.cell && list.length > 48) {
+    const cells = new Map();
+    for (const t of list) { const k = Math.floor(t.x / o.cell) + ',' + Math.floor(t.z / o.cell); if (!cells.has(k)) cells.set(k, []); cells.get(k).push(t); }
+    let n = 0; const out = [];
+    for (const part of cells.values()) out.push(instanced(geo, material, part, { ...o, cell: 0, keep: o.keep || n++ > 0 }));
+    return out;
+  }
   const im = new THREE.InstancedMesh(geo, material, Math.max(1, list.length));
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), c = new THREE.Color(), p = new THREE.Vector3(), s = new THREE.Vector3();
   list.forEach((t, i) => {
@@ -1916,18 +2145,20 @@ function buildTownVisuals() {
     const p = inside && L.path[j * L.w + i];
     (p ? paths : grass).push({ x: i + 0.5, y: 0, z: j + 0.5, sx: 1, sy: 1, sz: 1, c: grey(rand(0.9, 1.06)) });
     if (!p && !(inside && occupied(i, j)) && !(i >= 18 && i <= 25 && j >= 31 && j <= 34)) {
-      const n = inside ? randi(1, 3) : randi(0, 2);
+      const n = inside ? randi(1, 3) : (i < -3 || j < -3 || i > L.w + 2 || j > L.h + 2) ? (chance(0.35) ? 1 : 0) : randi(0, 2); // sparse under the deep forest, where it is hidden
       for (let k = 0; k < n; k++) tufts.push({ x: i + rand(0, 1), y: 0, z: j + rand(0, 1), sx: rand(0.7, 1.3), sy: rand(0.6, 1.4), sz: rand(0.7, 1.3), ry: rand(0, 6), c: tint(pick([0x6a9a40, 0x7aaa48, 0x5a8a3a, 0x8ab050]), rand(0.85, 1.1)) });
       if (inside && chance(0.04)) flowers.push({ x: i + rand(0, 1), y: 0.2, z: j + rand(0, 1), sx: 0.12, sy: 0.12, sz: 0.12, c: glowC(pick([0xffd24a, 0xff7aa0, 0xffffff, 0xa07aff, 0xff9a4a]), 1.3) });
     }
   }
   instanced(G.tile, W.grass, grass, { keep: true });
   instanced(G.tile, W.path, paths, { keep: true });
-  instanced(G.tuft, W.tuft, tufts, { keep: true, receive: true });
+  instanced(G.tuft, W.tuft, tufts, { keep: true, receive: true, cell: 22 });
   instanced(G.ico, mat(0xffffff, 1), flowers, { keep: true, receive: false });
   // trees: deciduous and pines around the edge, a few inside
-  const trunks = [], crowns = [], pines = [];
-  const tree = (x, z, s, pine) => {
+  // trees past the first two rows of the forest are backdrop: fewer triangles each, and no shadows nobody will see
+  const nearTrunks = [], nearCrowns = [], nearPines = [], farTrunks = [], farCrowns = [], farPines = [];
+  const tree = (x, z, s, pine, far) => {
+    const trunks = far ? farTrunks : nearTrunks, crowns = far ? farCrowns : nearCrowns, pines = far ? farPines : nearPines;
     trunks.push({ x, y: 0.9 * s, z, sx: 0.32 * s, sy: 1.8 * s, sz: 0.32 * s, c: 0x6a4a32 });
     if (pine) { for (let k = 0; k < 3; k++) pines.push({ x, y: (1.6 + k * 0.9) * s, z, sx: (2.2 - k * 0.55) * s, sy: 1.6 * s, sz: (2.2 - k * 0.55) * s, ry: rand(0, 6), c: tint(0x2f5a3a, rand(0.85, 1.15)) }); }
     else for (let k = 0; k < 3; k++) crowns.push({ x: x + rand(-0.5, 0.5) * s, y: (2.3 + rand(0, 0.8)) * s, z: z + rand(-0.5, 0.5) * s, sx: rand(1.6, 2.2) * s, sy: rand(1.4, 1.9) * s, sz: rand(1.6, 2.2) * s, ry: rand(0, 6), c: tint(pick([0x4a8a3a, 0x5a9a42, 0x3a7a36, 0x6a9a3a]), rand(0.85, 1.1)) });
@@ -1937,12 +2168,15 @@ function buildTownVisuals() {
     if (inside) continue;
     if (j >= L.h - 3 && i >= 17 && i <= 26) continue;
     const ring = Math.min(Math.abs(i - 1), Math.abs(j - 1), Math.abs(i - (L.w - 2)), Math.abs(j - (L.h - 2)));
-    if (chance(ring < 3 ? 0.42 : 0.16)) tree(i + rand(0.2, 0.8), j + rand(0.2, 0.8), rand(0.8, 1.35), chance(0.35));
+    if (chance(ring < 3 ? 0.42 : 0.16)) tree(i + rand(0.2, 0.8), j + rand(0.2, 0.8), rand(0.8, 1.35), chance(0.35), ring >= 2);
   }
   for (const [x, z] of [[15.5, 13.6], [27, 13.6], [5, 27], [9, 22], [38, 28], [28, 30], [14, 30]]) tree(x, z, rand(0.9, 1.15), chance(0.3));
-  instanced(G.taper, W.bark, trunks, { keep: true, cast: true });
-  instanced(G.ico1, W.leaf, crowns, { keep: true, cast: true });
-  instanced(G.cone, W.leaf, pines, { keep: true, cast: true });
+  instanced(G.taper, W.bark, nearTrunks, { keep: true, cast: true, cell: 22 });
+  instanced(G.ico1, W.leaf, nearCrowns, { keep: true, cast: true, cell: 22 });
+  instanced(G.cone, W.leaf, nearPines, { keep: true, cast: true, cell: 22 });
+  instanced(G.taper, W.bark, farTrunks, { keep: true });
+  instanced(G.ico, W.leaf, farCrowns, { keep: true });
+  instanced(G.cone6, W.leaf, farPines, { keep: true });
   // fence along the inner edge, open at the south gate
   const posts = [], rails = [];
   const fenceLine = (x0, z0, x1, z1) => { const n = Math.round(Math.hypot(x1 - x0, z1 - z0) / 1.5); for (let k = 0; k <= n; k++) { const t = k / n, x = lerp(x0, x1, t), z = lerp(z0, z1, t); if (z > L.h - 3 && x > 17.5 && x < 26.5) continue; posts.push({ x, y: 0.45, z, sx: 0.14, sy: 0.9, sz: 0.14 }); if (k < n) { const nx = lerp(x0, x1, (k + 0.5) / n), nz = lerp(z0, z1, (k + 0.5) / n); if (nz > L.h - 3 && nx > 17.5 && nx < 26.5) continue; for (const y of [0.35, 0.7]) rails.push({ x: nx, y, z: nz, sx: x0 === x1 ? 0.07 : 1.5, sy: 0.08, sz: x0 === x1 ? 1.5 : 0.07 }); } } };
@@ -1998,11 +2232,11 @@ function buildTownVisuals() {
   rift.scale.set(1.9, 1, 0.95); rift.position.set(22, 0.07, 33); rift.userData.live = 1; levelDisp.push(rift.material); props.add(rift);
   const gateFlames = makeFlames([{ x: 17.4, y: 1.1, z: 31.2 }, { x: 26.6, y: 1.1, z: 31.2 }, { x: 23, y: 0.98, z: 11.4 }]);
   gateFlames.userData.live = 1; props.add(gateFlames);
-  // townsfolk
-  for (const [x, z, c, a] of [[19.2, 11.7, 0x8a6a5a, 0.3], [31.4, 11.7, 0x6a5a8a, -0.3], [33.2, 19.3, 0xa07a4a, Math.PI], [24.5, 18.2, 0x5a7a8a, -1.2]]) {
-    const cr = makeCreature('villager', c, 0x1a1a1a); cr.g.position.set(x, 0, z); cr.g.rotation.y = a; cr.mats.forEach((m) => levelDisp.push(m)); props.add(cr.g);
-  }
   bakeStatic(props);
+  // townsfolk stand outside the bake, so each can take its painted model when that arrives
+  for (const [x, z, c, a] of [[19.2, 11.7, 0x8a6a5a, 0.3], [31.4, 11.7, 0x6a5a8a, -0.3], [33.2, 19.3, 0xa07a4a, Math.PI], [24.5, 18.2, 0x5a7a8a, -1.2]]) {
+    const cr = makeCreature('villager', c, 0x1a1a1a); cr.g.position.set(x, 0, z); cr.g.rotation.y = a; cr.mats.forEach((m) => levelDisp.push(m)); world.add(cr.g);
+  }
   // light, sky and air
   makeEnv(0x6a96c8, 0xf3c48a, 0x5a6a42, 0xffd8a0);
   scene.environmentIntensity = 0.55;
@@ -2236,14 +2470,17 @@ function spawnEnemy(arch, x, z, o = {}) {
   }
   if (o.boss) {
     world.remove(cr.g); cr.mats.forEach((m) => m.dispose());
-    const bc = makeCreature(B.boss.shape, B.boss.color, 0xffffff);
+    const bc = modelBoss(B.id) || makeCreature(B.boss.shape, B.boss.color, 0xffffff);
     e.mesh = bc.g; e.mats = bc.mats; e.h = bc.h; e.u = bc.u;
     const lap = Math.floor((d - 1) / (5 * BIOMES.length)); // how many times this biome has come round
     e.boss = 1; e.name = B.boss.name + (lap ? ' ' + roman(lap + 1) : '');
     e.hp = 950 * hpm; e.dmg = 15 * dm; e.xp = 400 * (1 + 0.2 * d); e.scale = 2.4; e.r = 1.25; e.spd = 2.6; e.arm = 0.1;
     e.patterns = B.boss.patterns; e.patT = 2; e.color = B.boss.color;
     e.mats[0].emissive.setHex(B.boss.color).multiplyScalar(0.25);
-    bossDress(bc.g, B.id, bc.h);
+    if (bc.model) { // a rigged model has its own colours, so the tint and rim follow its robe, not the code-built body
+      e.scale = bc.scale; e.color = bc.tint; e.tintK = bc.tintK; e.mats[0].emissive.setHex(e.color).multiplyScalar(e.tintK);
+      if (bc.mixer) { e.mixer = bc.mixer; e.clips = bc.clips; playClip(e, 'idle'); }
+    } else bossDress(bc.g, B.id, bc.h);
   }
   e.hp *= diff().hp; e.dmg *= diff().dmg; e.xp *= diff().xp;
   if (riftMod("swift")) e.spd *= 1.3;
@@ -2251,7 +2488,7 @@ function spawnEnemy(arch, x, z, o = {}) {
   e.maxHp = e.hp;
   e.mesh.scale.setScalar(e.scale);
   e.mesh.rotation.order = 'YXZ'; // flinch and topple tilt around the creature's own axis
-  e.u.uRim.value.set(e.boss ? e.color : e.leader ? AURAS[e.aura].col : e.champ ? EAFF[e.aff[0]].col : B.torch).multiplyScalar(e.boss ? 0.5 : e.leader ? 0.5 : e.champ ? 0.42 : 0.2);
+  e.u.uRim.value.set(e.boss ? e.color : e.leader ? AURAS[e.aura].col : e.champ ? EAFF[e.aff[0]].col : B.torch).multiplyScalar(e.boss ? (e.tintK < 0.1 ? 0.2 : 0.5) : e.leader ? 0.5 : e.champ ? 0.42 : 0.2);
   e.mesh.position.set(x, 0, z);
   world.add(e.mesh);
   if (e.leader) e.label = addLabel(e.name, x, 3, z, 'lead', e);
@@ -2463,7 +2700,7 @@ function updEnemy(e, dt) {
   const cur = e.mesh.rotation.y; e.mesh.rotation.y = cur + angDiff(e.face, cur) * Math.min(1, dt * 12);
   const windGlow = e.wind > 0 || e.windCharge > 0;
   if (e.flashT > 0 || windGlow) { e.flashT -= dt; e.mats[0].emissive.setHex(windGlow && !(e.flashT > 0) ? 0x663322 : 0xffffff).multiplyScalar(windGlow ? 0.5 : 0.8); }
-  else if (!(e.fuse > 0)) e.mats[0].emissive.setHex(e.leader ? AURAS[e.aura].col : e.champ ? EAFF[e.aff[0]].col : e.boss ? e.color : 0x000000).multiplyScalar(e.leader ? 0.25 : e.champ ? 0.35 : e.boss ? 0.25 : 0);
+  else if (!(e.fuse > 0)) e.mats[0].emissive.setHex(e.leader ? AURAS[e.aura].col : e.champ ? EAFF[e.aff[0]].col : e.boss ? e.color : 0x000000).multiplyScalar(e.leader ? 0.25 : e.champ ? 0.35 : e.boss ? (e.tintK ?? 0.25) : 0);
   // flinch: lean back and squash for a moment after a hit
   e.hitT = Math.max(0, (e.hitT || 0) - dt);
   const fk = e.hitT / 0.16;
@@ -2473,6 +2710,7 @@ function updEnemy(e, dt) {
   for (const c of e.mesh.children) { if (c.userData.float) c.position.y = 1.0 + Math.sin(e.bob) * 0.1; if (c.userData.spin) c.rotation.y += dt * 2; }
   // limbs: walk cycle from ground speed, arm raised during a wind-up and brought down on the strike
   const gs = Math.hypot(mx, mz), u = e.u;
+  if (e.mixer) animModel(e, dt, gs);
   u.uWalk.value += dt * (2.2 + gs * 2.4) * (gs > 0.1 ? 1 : 0);
   u.uAmp.value = lerp(u.uAmp.value, gs > 0.1 ? Math.min(0.75, 0.25 + gs * 0.12) : 0, Math.min(1, dt * 8));
   e.strikeT -= dt;
@@ -2510,6 +2748,55 @@ function separate() {
     const dx = a.x - P.x, dz = a.z - P.z, rr = a.r + P.r, d2 = dx * dx + dz * dz;
     if (d2 < rr * rr && d2 > 1e-6) { const d = Math.sqrt(d2); a.x += dx / d * (rr - d); a.z += dz / d * (rr - d); }
   }
+}
+
+// ================= rigged boss models =================
+// A boss with a skeleton and clips (idle, walk, cast, slam, hit, death) replaces the code-built boss once its model
+// has loaded; without it the boss is built from code as before. ?boss=code forces the code-built one.
+function modelBoss(bid) {
+  if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('boss') === 'code') return null;
+  const M = MODELS.get('boss_' + bid);
+  if (!M || !M.gltf) return null;
+  const D = M.def, root = MODELS.clone(M.gltf.scene), u = limbU(), conv = new Map();
+  let body = null;
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    if (!o.isSkinnedMesh) { o.visible = false; return; }
+    o.frustumCulled = false; o.castShadow = false; o.receiveShadow = false; // the blob shadow grounds it; a skinned shadow pass costs more than it shows
+    const swap = (sm) => {
+      if (conv.has(sm)) return conv.get(sm);
+      const m = limbMat(sm.color.getHex(), { metal: sm.metalness, rough: sm.roughness, map: sm.map || undefined }, u);
+      m.side = THREE.DoubleSide;
+      body = body || m; conv.set(sm, m); return m;
+    };
+    o.material = Array.isArray(o.material) ? o.material.map(swap) : swap(o.material);
+  });
+  const lits = [...conv.values()];
+  const g = new THREE.Group(); g.add(root);
+  const mixer = new THREE.AnimationMixer(root), clips = {};
+  for (const c of M.gltf.animations) clips[c.name] = mixer.clipAction(c);
+  return { g, mats: [body, lits[1] || body], h: D.h, u, mixer: M.gltf.animations.length ? mixer : null, clips, scale: D.scale, model: true, tint: D.tintCol, tintK: 0.04 };
+}
+const ONE_SHOT = { cast: 1, slam: 1, hit: 1, death: 1 };
+function playClip(e, name, fade = 0.2) {
+  const next = e.clips && e.clips[name];
+  if (!next || e.clip === name) return;
+  const cur = e.clips[e.clip];
+  next.reset(); next.enabled = true; next.setEffectiveWeight(1);
+  if (ONE_SHOT[name]) { next.setLoop(THREE.LoopOnce, 1); next.clampWhenFinished = true; } else next.setLoop(THREE.LoopRepeat, Infinity);
+  next.play();
+  if (cur) cur.crossFadeTo(next, fade, false);
+  e.clip = name;
+}
+function animModel(e, dt, gs) {
+  const cur = e.clips[e.clip], busy = cur && ONE_SHOT[e.clip] && cur.isRunning();
+  if (e.cd > (e.cdPrev || 0) + 0.5) playClip(e, 'slam', 0.12); // a fresh melee swing
+  else if (e.casting || e.wind > 0 || e.windCharge > 0) { if (e.clip !== 'cast' && e.clip !== 'slam') playClip(e, 'cast', 0.15); }
+  else if (e.hitT > 0.12 && !busy) playClip(e, 'hit', 0.05);
+  else if (!busy) playClip(e, gs > 0.1 ? 'walk' : 'idle', 0.25);
+  if (e.clips.walk) e.clips.walk.timeScale = 0.6 + gs * 0.25;
+  e.cdPrev = e.cd;
+  e.mixer.update(dt);
 }
 
 // ================= bosses =================
@@ -3010,6 +3297,7 @@ function addCorpse(e) {
   e.mesh.scale.setScalar(e.scale);
   e.mats[0].emissive.setRGB(1.4, 1.2, 1.0);
   const ang = Math.atan2(e.lastNx || (e.x - P.x), e.lastNz || (e.z - P.z));
+  if (e.mixer) playClip(e, 'death', 0.1);
   corpses.push({ e, t: 0, ang, side: chance(0.5) ? -1 : 1, life: e.boss ? 6 : 2.6, x0: e.x, z0: e.z, dusted: false });
   while (corpses.length > 36) disposeCorpse(corpses.shift());
 }
@@ -3022,6 +3310,7 @@ function updCorpses(dt) {
     const f = clamp(c.t / (e.boss ? 0.9 : 0.42), 0, 1), fall = f * f;
     m.rotation.order = 'YXZ';
     m.rotation.y = e.face; m.rotation.x = -fall * 1.45; m.rotation.z = c.side * fall * 0.25;
+    if (e.mixer) { e.mixer.update(dt); m.rotation.x = m.rotation.z = 0; } // a rigged model plays its own death
     const slide = (1 - Math.pow(1 - f, 2)) * (e.boss ? 0.6 : 0.45);
     const sink = Math.max(0, c.t - (c.life - 0.9)) / 0.9;
     m.position.set(c.x0 + Math.sin(c.ang) * slide, fall * 0.12 * e.scale - sink * 1.1 * e.scale, c.z0 + Math.cos(c.ang) * slide);
@@ -3692,6 +3981,7 @@ function populate() {
 }
 function loadDungeon(depth) {
   clearWorld(); spinners = [];
+  MODELS.get('boss_' + biomeOf(depth).id); // start fetching this biome's rigged boss, if it has one, floors before the fight
   bossRef = null; $('#bossBar').hidden = true;
   LV = RUN.mode === 'arena' ? genArena(depth) : seededLevel(() => genDungeon(depth)); RUN.depth = depth; RUN.phoenixUsed = false; RUN.shrine = null; RUN.ambush = null;
   releaseLock();
@@ -6900,6 +7190,7 @@ function settingsHtml(tab) {
   }
   return `<div class="rows">${row('View', '', seg('cam', [['top', 'Overhead'], ['third', 'Third person'], ['first', 'First person']]))}
     ${row('Graphics', '', seg('q', [['high', 'High'], ['medium', 'Medium'], ['low', 'Low']]))}
+    ${MODEL_LIST.length ? row('Painted models', 'Detailed creatures and heroes, downloaded as you play (about 4 MB). Off builds everything from code, as before.', seg('models', [[true, 'On'], [false, 'Off']])) : ''}
     ${row('Battery saver', 'Caps the frame rate at 30 and keeps resolution low. Good for phones and long sessions.', seg('battery', [[false, 'Off'], [true, 'On']]))}
     ${row('Look speed', '', seg('sens', [[0.6, 'Slow'], [1, 'Normal'], [1.6, 'Fast']]))}
     ${row('Music', '', seg('music', [[true, 'On'], [false, 'Off']]))}
@@ -6915,6 +7206,7 @@ function settingsAct(d) {
       if (k === 'q') { setQuality(v); break; }
       SET[k] = v; saveSettings();
       if (k === 'music' && musBus) musBus.gain.value = SET.music === false ? 0 : 0.5;
+      if (k === 'models') { if (v) MODELS.warm(); if (S && P.mesh) rebuildHero(); toast(v ? 'Painted models on. Creatures change as they arrive.' : 'Painted models off from the next area.', 'var(--muted)'); }
       if (k === 'battery') { if (v) setQuality('low'); perf.cap = v ? 1 : Math.min(window.devicePixelRatio || 1, Q.ratioCap); perf.ratio = Math.min(perf.ratio, perf.cap); renderer.setPixelRatio(perf.ratio); Post.setup(); }
       applyA11y(); break;
     }
@@ -6937,7 +7229,7 @@ function captureRebind(ev) {
 }
 function creditsHtml() {
   return `<div class="credits"><h3>Hearthdeep</h3><p>A JAT Dungeon Crawler by Jeremy Anderson (Jeremy Anderson Tech).</p>
-    <h3>Built with</h3><p>three.js r186 · © 2010–2026 three.js authors · MIT licence</p><p>Fonts: IM Fell English SC, Alegreya Sans, Spline Sans Mono (SIL Open Font License), via Google Fonts</p><p>Every texture, model, sound and note of music is generated by the game's own code.</p>
+    <h3>Built with</h3><p>three.js r186 · © 2010–2026 three.js authors · MIT licence</p><p>Fonts: IM Fell English SC, Alegreya Sans, Spline Sans Mono (SIL Open Font License), via Google Fonts</p><p>Every texture, sound and note of music is made in code as you play, and so is the world itself. The creatures, heroes and the Bone Regent are painted models, made on the author's own PC with MOSS-Image and TRELLIS.2 (MIT licence) and rebuilt small for the game.</p>
     <h3>Support Hearthdeep</h3><p>Hearthdeep is free and always will be. If you enjoy it, <a href="https://cptnope.itch.io/hearthdeep/donate" target="_blank" rel="noopener">a donation on itch.io</a> keeps the dungeon growing.</p>
     <h3>Thanks</h3><p>To everyone who answered the bell.</p></div>`;
 }
@@ -7631,5 +7923,8 @@ function boot(data) {
 }
 if (window.claude && window.claude.hot && window.claude.hot.snapshot) window.claude.hot.snapshot(() => ({ S, started }));
 if (window.claude && window.claude.hot && window.claude.hot.ready) window.claude.hot.ready(boot); else boot((window.claude && window.claude.hot && window.claude.hot.data) || {});
-return { get S() { return S; }, get RUN() { return RUN; }, get P() { return P; }, get LV() { return LV; }, enemies, renderer, startDelve, begin, freshHero, openPanel, closePanel, loadDungeon, get ready() { return levelReady; }, perf, debug: { dailyCode, partyJoin, partyLeave, get camZoom() { return camZoom; }, PHOTO, haptic, damageEnemy, parseRiftCode, setTouchMode, returnToTown, afterGear, DBG, stick, interacts, interact, usePotion, get skillCd() { return skillCd; }, isPaused, snapCamera, nextFloor, loadTown, rollCaravan, startRift, startArena, die, gainXP, hurtPlayer, calcStats, xpNeed, ARCH, BIOMES, genItem, makeSetItem, scene, sun, hemi, sky, walkable, spawnEnemy, bossPattern, get LVL() { return LV; }, applyTimeOfDay, get pet() { return pet; }, villagers, zones, chooseClass, checkAch, playerAttack, CAM, setCamMode, useSkill, cycleLock, get lockT() { return lockT; }, corpses, skillCd, questEvent, makeQuestOffers, claimQuest, get trail() { return trail; }, spawnDrop, bossIntro, LEGENDS, applyLoadout, ascend, gainParagon, GUARDIANS, season, minions, remains, initOnline, ONLINE, submitBoard, get drops() { return drops; } } };
+// painted models: the player's own class first, then everything else in the background
+MODELS.onLoad = (name) => { if (S && S.cls && name === 'hero_' + S.cls && P.mesh) rebuildHero(); };
+MODELS.warm();
+return { models: MODELS, modelDefs: MODEL_DEFS, tagLimbs, get S() { return S; }, get RUN() { return RUN; }, get P() { return P; }, get LV() { return LV; }, enemies, renderer, startDelve, begin, freshHero, openPanel, closePanel, loadDungeon, get ready() { return levelReady; }, perf, debug: { THREE, SET, camera, makeCreature, makeHero, weaponMesh, dailyCode, partyJoin, partyLeave, get camZoom() { return camZoom; }, PHOTO, haptic, damageEnemy, parseRiftCode, setTouchMode, returnToTown, afterGear, DBG, stick, interacts, interact, usePotion, get skillCd() { return skillCd; }, isPaused, snapCamera, nextFloor, loadTown, rollCaravan, startRift, startArena, die, gainXP, hurtPlayer, calcStats, xpNeed, ARCH, BIOMES, genItem, makeSetItem, scene, sun, hemi, sky, walkable, spawnEnemy, bossPattern, get LVL() { return LV; }, applyTimeOfDay, get pet() { return pet; }, villagers, zones, chooseClass, checkAch, playerAttack, CAM, setCamMode, useSkill, cycleLock, get lockT() { return lockT; }, corpses, skillCd, questEvent, makeQuestOffers, claimQuest, get trail() { return trail; }, spawnDrop, bossIntro, LEGENDS, applyLoadout, ascend, gainParagon, GUARDIANS, season, minions, remains, initOnline, ONLINE, submitBoard, get drops() { return drops; } } };
 };

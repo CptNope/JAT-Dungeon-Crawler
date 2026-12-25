@@ -20,6 +20,16 @@ function clearWorld() {
   FLAME_MATS.length = 1;
 }
 function instanced(geo, material, list, o = {}) {
+  // o.cell: split a big scatter into a grid of instanced meshes. One InstancedMesh is culled as a whole, so a town's
+  // worth of trees and grass in one mesh is drawn (and drawn again into the sun's shadow map) even when nearly all
+  // of it is off screen; in cells, only the cells in view are.
+  if (o.cell && list.length > 48) {
+    const cells = new Map();
+    for (const t of list) { const k = Math.floor(t.x / o.cell) + ',' + Math.floor(t.z / o.cell); if (!cells.has(k)) cells.set(k, []); cells.get(k).push(t); }
+    let n = 0; const out = [];
+    for (const part of cells.values()) out.push(instanced(geo, material, part, { ...o, cell: 0, keep: o.keep || n++ > 0 }));
+    return out;
+  }
   const im = new THREE.InstancedMesh(geo, material, Math.max(1, list.length));
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), c = new THREE.Color(), p = new THREE.Vector3(), s = new THREE.Vector3();
   list.forEach((t, i) => {
@@ -333,18 +343,20 @@ function buildTownVisuals() {
     const p = inside && L.path[j * L.w + i];
     (p ? paths : grass).push({ x: i + 0.5, y: 0, z: j + 0.5, sx: 1, sy: 1, sz: 1, c: grey(rand(0.9, 1.06)) });
     if (!p && !(inside && occupied(i, j)) && !(i >= 18 && i <= 25 && j >= 31 && j <= 34)) {
-      const n = inside ? randi(1, 3) : randi(0, 2);
+      const n = inside ? randi(1, 3) : (i < -3 || j < -3 || i > L.w + 2 || j > L.h + 2) ? (chance(0.35) ? 1 : 0) : randi(0, 2); // sparse under the deep forest, where it is hidden
       for (let k = 0; k < n; k++) tufts.push({ x: i + rand(0, 1), y: 0, z: j + rand(0, 1), sx: rand(0.7, 1.3), sy: rand(0.6, 1.4), sz: rand(0.7, 1.3), ry: rand(0, 6), c: tint(pick([0x6a9a40, 0x7aaa48, 0x5a8a3a, 0x8ab050]), rand(0.85, 1.1)) });
       if (inside && chance(0.04)) flowers.push({ x: i + rand(0, 1), y: 0.2, z: j + rand(0, 1), sx: 0.12, sy: 0.12, sz: 0.12, c: glowC(pick([0xffd24a, 0xff7aa0, 0xffffff, 0xa07aff, 0xff9a4a]), 1.3) });
     }
   }
   instanced(G.tile, W.grass, grass, { keep: true });
   instanced(G.tile, W.path, paths, { keep: true });
-  instanced(G.tuft, W.tuft, tufts, { keep: true, receive: true });
+  instanced(G.tuft, W.tuft, tufts, { keep: true, receive: true, cell: 22 });
   instanced(G.ico, mat(0xffffff, 1), flowers, { keep: true, receive: false });
   // trees: deciduous and pines around the edge, a few inside
-  const trunks = [], crowns = [], pines = [];
-  const tree = (x, z, s, pine) => {
+  // trees past the first two rows of the forest are backdrop: fewer triangles each, and no shadows nobody will see
+  const nearTrunks = [], nearCrowns = [], nearPines = [], farTrunks = [], farCrowns = [], farPines = [];
+  const tree = (x, z, s, pine, far) => {
+    const trunks = far ? farTrunks : nearTrunks, crowns = far ? farCrowns : nearCrowns, pines = far ? farPines : nearPines;
     trunks.push({ x, y: 0.9 * s, z, sx: 0.32 * s, sy: 1.8 * s, sz: 0.32 * s, c: 0x6a4a32 });
     if (pine) { for (let k = 0; k < 3; k++) pines.push({ x, y: (1.6 + k * 0.9) * s, z, sx: (2.2 - k * 0.55) * s, sy: 1.6 * s, sz: (2.2 - k * 0.55) * s, ry: rand(0, 6), c: tint(0x2f5a3a, rand(0.85, 1.15)) }); }
     else for (let k = 0; k < 3; k++) crowns.push({ x: x + rand(-0.5, 0.5) * s, y: (2.3 + rand(0, 0.8)) * s, z: z + rand(-0.5, 0.5) * s, sx: rand(1.6, 2.2) * s, sy: rand(1.4, 1.9) * s, sz: rand(1.6, 2.2) * s, ry: rand(0, 6), c: tint(pick([0x4a8a3a, 0x5a9a42, 0x3a7a36, 0x6a9a3a]), rand(0.85, 1.1)) });
@@ -354,12 +366,15 @@ function buildTownVisuals() {
     if (inside) continue;
     if (j >= L.h - 3 && i >= 17 && i <= 26) continue;
     const ring = Math.min(Math.abs(i - 1), Math.abs(j - 1), Math.abs(i - (L.w - 2)), Math.abs(j - (L.h - 2)));
-    if (chance(ring < 3 ? 0.42 : 0.16)) tree(i + rand(0.2, 0.8), j + rand(0.2, 0.8), rand(0.8, 1.35), chance(0.35));
+    if (chance(ring < 3 ? 0.42 : 0.16)) tree(i + rand(0.2, 0.8), j + rand(0.2, 0.8), rand(0.8, 1.35), chance(0.35), ring >= 2);
   }
   for (const [x, z] of [[15.5, 13.6], [27, 13.6], [5, 27], [9, 22], [38, 28], [28, 30], [14, 30]]) tree(x, z, rand(0.9, 1.15), chance(0.3));
-  instanced(G.taper, W.bark, trunks, { keep: true, cast: true });
-  instanced(G.ico1, W.leaf, crowns, { keep: true, cast: true });
-  instanced(G.cone, W.leaf, pines, { keep: true, cast: true });
+  instanced(G.taper, W.bark, nearTrunks, { keep: true, cast: true, cell: 22 });
+  instanced(G.ico1, W.leaf, nearCrowns, { keep: true, cast: true, cell: 22 });
+  instanced(G.cone, W.leaf, nearPines, { keep: true, cast: true, cell: 22 });
+  instanced(G.taper, W.bark, farTrunks, { keep: true });
+  instanced(G.ico, W.leaf, farCrowns, { keep: true });
+  instanced(G.cone6, W.leaf, farPines, { keep: true });
   // fence along the inner edge, open at the south gate
   const posts = [], rails = [];
   const fenceLine = (x0, z0, x1, z1) => { const n = Math.round(Math.hypot(x1 - x0, z1 - z0) / 1.5); for (let k = 0; k <= n; k++) { const t = k / n, x = lerp(x0, x1, t), z = lerp(z0, z1, t); if (z > L.h - 3 && x > 17.5 && x < 26.5) continue; posts.push({ x, y: 0.45, z, sx: 0.14, sy: 0.9, sz: 0.14 }); if (k < n) { const nx = lerp(x0, x1, (k + 0.5) / n), nz = lerp(z0, z1, (k + 0.5) / n); if (nz > L.h - 3 && nx > 17.5 && nx < 26.5) continue; for (const y of [0.35, 0.7]) rails.push({ x: nx, y, z: nz, sx: x0 === x1 ? 0.07 : 1.5, sy: 0.08, sz: x0 === x1 ? 1.5 : 0.07 }); } } };
@@ -415,11 +430,11 @@ function buildTownVisuals() {
   rift.scale.set(1.9, 1, 0.95); rift.position.set(22, 0.07, 33); rift.userData.live = 1; levelDisp.push(rift.material); props.add(rift);
   const gateFlames = makeFlames([{ x: 17.4, y: 1.1, z: 31.2 }, { x: 26.6, y: 1.1, z: 31.2 }, { x: 23, y: 0.98, z: 11.4 }]);
   gateFlames.userData.live = 1; props.add(gateFlames);
-  // townsfolk
-  for (const [x, z, c, a] of [[19.2, 11.7, 0x8a6a5a, 0.3], [31.4, 11.7, 0x6a5a8a, -0.3], [33.2, 19.3, 0xa07a4a, Math.PI], [24.5, 18.2, 0x5a7a8a, -1.2]]) {
-    const cr = makeCreature('villager', c, 0x1a1a1a); cr.g.position.set(x, 0, z); cr.g.rotation.y = a; cr.mats.forEach((m) => levelDisp.push(m)); props.add(cr.g);
-  }
   bakeStatic(props);
+  // townsfolk stand outside the bake, so each can take its painted model when that arrives
+  for (const [x, z, c, a] of [[19.2, 11.7, 0x8a6a5a, 0.3], [31.4, 11.7, 0x6a5a8a, -0.3], [33.2, 19.3, 0xa07a4a, Math.PI], [24.5, 18.2, 0x5a7a8a, -1.2]]) {
+    const cr = makeCreature('villager', c, 0x1a1a1a); cr.g.position.set(x, 0, z); cr.g.rotation.y = a; cr.mats.forEach((m) => levelDisp.push(m)); world.add(cr.g);
+  }
   // light, sky and air
   makeEnv(0x6a96c8, 0xf3c48a, 0x5a6a42, 0xffd8a0);
   scene.environmentIntensity = 0.55;

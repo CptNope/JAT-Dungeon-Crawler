@@ -30,6 +30,7 @@ function addCorpse(e) {
   e.mesh.scale.setScalar(e.scale);
   e.mats[0].emissive.setRGB(1.4, 1.2, 1.0);
   const ang = Math.atan2(e.lastNx || (e.x - P.x), e.lastNz || (e.z - P.z));
+  if (e.mixer) playClip(e, 'death', 0.1);
   corpses.push({ e, t: 0, ang, side: chance(0.5) ? -1 : 1, life: e.boss ? 6 : 2.6, x0: e.x, z0: e.z, dusted: false });
   while (corpses.length > 36) disposeCorpse(corpses.shift());
 }
@@ -42,6 +43,7 @@ function updCorpses(dt) {
     const f = clamp(c.t / (e.boss ? 0.9 : 0.42), 0, 1), fall = f * f;
     m.rotation.order = 'YXZ';
     m.rotation.y = e.face; m.rotation.x = -fall * 1.45; m.rotation.z = c.side * fall * 0.25;
+    if (e.mixer) { e.mixer.update(dt); m.rotation.x = m.rotation.z = 0; } // a rigged model plays its own death
     const slide = (1 - Math.pow(1 - f, 2)) * (e.boss ? 0.6 : 0.45);
     const sink = Math.max(0, c.t - (c.life - 0.9)) / 0.9;
     m.position.set(c.x0 + Math.sin(c.ang) * slide, fall * 0.12 * e.scale - sink * 1.1 * e.scale, c.z0 + Math.cos(c.ang) * slide);
