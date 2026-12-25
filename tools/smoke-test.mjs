@@ -99,6 +99,11 @@ try {
   // 4b. the crypt's rigged boss was fetched on entering the crypt; spawned, it carries a skeleton and plays its clips
   await page.evaluate(() => window.stopBot());
   check(await page.evaluate(async () => { for (let i = 0; i < 300 && !hearthdeep.models.has('boss_crypt'); i++) await new Promise((r) => setTimeout(r, 100)); return hearthdeep.models.has('boss_crypt'); }), 'the Bone Regent model loads once the crypt is entered');
+  // slow frames lower the render scale (to 0.75 only in a big window) and the canvas follows; fast frames with headroom bring it back
+  check(await page.evaluate(() => { const H = hearthdeep, p = H.perf, was = p.dropped, floor = innerWidth * innerHeight > 1.6e6 ? 0.75 : 1, start = p.ratio; p.dropped = true;
+    for (let i = 0; i < 60 * 8; i++) H.debug.perfTick(0.03, 2);
+    const low = p.ratio, w = H.renderer.domElement.width; for (let i = 0; i < 60 * 30 && p.ratio < p.cap; i++) H.debug.perfTick(0.01, 2); p.dropped = was; p.slow = p.fast = 0;
+    return low === Math.min(start, floor) && w === Math.floor(innerWidth * low) && p.ratio === p.cap; }), 'slow frames lower the render scale to its floor, and fast ones restore it');
   // every other boss is a painted model: fetched on demand, one tagged mesh, built by modelBoss() for its biome
   check(await page.evaluate(async () => { const H = hearthdeep, ids = H.models.list.filter((k) => k.startsWith('boss_') && !H.modelDefs[k].skel); H.models.warm(ids);
     for (let i = 0; i < 400 && !ids.every((k) => H.models.has(k)); i++) await new Promise((r) => setTimeout(r, 100));

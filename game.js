@@ -7836,16 +7836,21 @@ function refreshKeyList() {
 // ================= performance readout & adaptive resolution =================
 const perf = { on: false, acc: 0, cpu: 0, n: 0, slow: 0, fast: 0, ratio: Math.min(window.devicePixelRatio || 1, Q.ratioCap), cap: Math.min(window.devicePixelRatio || 1, Q.ratioCap), ms: 0, cpuMs: 0 };
 renderer.setPixelRatio(perf.ratio);
+// the post-processing targets are sized from the pixel ratio, so they are rebuilt with it: without that a lower ratio shaded just as many pixels
+function setRatio(r) { perf.ratio = r; renderer.setPixelRatio(r); Post.setup(); }
 function perfTick(dt, cpuMs) {
   perf.acc += dt; perf.cpu += cpuMs; perf.n++;
   if (perf.n < 60) return;
   perf.ms = (perf.acc / perf.n) * 1000; perf.cpuMs = perf.cpu / perf.n;
   perf.acc = perf.cpu = 0; perf.n = 0;
   // adaptive pixel ratio: fill rate scales with ratio squared, so trade sharpness for frames when the device struggles
-  if (perf.ms > 24) { perf.slow++; perf.fast = 0; } else if (perf.ms < 17.5) { perf.fast++; perf.slow = 0; } else { perf.slow = perf.fast = 0; }
-  if (perf.slow >= 2 && perf.ratio > 1) { perf.ratio = Math.max(1, perf.ratio - 0.25); renderer.setPixelRatio(perf.ratio); perf.slow = 0; }
-  if (perf.slow >= 3 && perf.ratio <= 1 && SET.q !== 'low' && !perf.dropped) { perf.dropped = true; setQuality(SET.q === 'high' ? 'medium' : 'low'); toast(`Graphics lowered to ${SET.q} to keep the game smooth. Change it in the menu.`, 'var(--muted)'); perf.slow = 0; }
-  if (perf.fast >= 6 && perf.ratio < perf.cap) { perf.ratio = Math.min(perf.cap, perf.ratio + 0.25); renderer.setPixelRatio(perf.ratio); perf.fast = 0; }
+  // a big window on a modest graphics chip may render below one pixel per pixel (down to 0.75) before the quality level is dropped:
+  // the picture softens slightly but keeps its bloom and shadows. Once below 1 it only climbs back with clear headroom, so it does not pump.
+  const floor = window.innerWidth * window.innerHeight > 1.6e6 ? 0.75 : 1;
+  if (perf.ms > 24) { perf.slow++; perf.fast = 0; } else if (perf.ms < (perf.ratio < 1 ? 12.5 : 17.5)) { perf.fast++; perf.slow = 0; } else { perf.slow = perf.fast = 0; }
+  if (perf.slow >= 2 && perf.ratio > floor) { setRatio(Math.max(floor, perf.ratio - 0.25)); perf.slow = 0; }
+  if (perf.slow >= 3 && perf.ratio <= floor && SET.q !== 'low' && !perf.dropped) { perf.dropped = true; setQuality(SET.q === 'high' ? 'medium' : 'low'); toast(`Graphics lowered to ${SET.q} to keep the game smooth. Change it in the menu.`, 'var(--muted)'); perf.slow = 0; }
+  if (perf.fast >= 6 && perf.ratio < perf.cap) { setRatio(Math.min(perf.cap, perf.ratio + 0.25)); perf.fast = 0; }
   if (perf.on) {
     const i = renderer.info;
     $('#perf').textContent = `${perf.ms.toFixed(1)} ms/frame · ${perf.cpuMs.toFixed(1)} ms CPU\n${i.render.calls} draw calls · ${fmt(i.render.triangles)} tris\n${i.memory.geometries} geometries · ${i.programs.length} programs\npixel ratio ${perf.ratio.toFixed(2)} · ${SET.q} · ${enemies.length} foes`;
@@ -7950,5 +7955,5 @@ if (window.claude && window.claude.hot && window.claude.hot.ready) window.claude
 // painted models: the player's own class first, then everything else in the background
 MODELS.onLoad = (name) => { if (S && S.cls && name === 'hero_' + S.cls && P.mesh) rebuildHero(); };
 MODELS.warm();
-return { models: MODELS, modelDefs: MODEL_DEFS, tagLimbs, get S() { return S; }, get RUN() { return RUN; }, get P() { return P; }, get LV() { return LV; }, enemies, renderer, startDelve, begin, freshHero, openPanel, closePanel, loadDungeon, get ready() { return levelReady; }, perf, debug: { THREE, SET, camera, biomeOf, bossDress, modelBoss, makeCreature, makeHero, weaponMesh, dailyCode, partyJoin, partyLeave, get camZoom() { return camZoom; }, PHOTO, haptic, damageEnemy, parseRiftCode, setTouchMode, returnToTown, afterGear, DBG, stick, interacts, interact, usePotion, get skillCd() { return skillCd; }, isPaused, snapCamera, nextFloor, loadTown, rollCaravan, startRift, startArena, die, gainXP, hurtPlayer, calcStats, xpNeed, ARCH, BIOMES, genItem, makeSetItem, scene, sun, hemi, sky, walkable, spawnEnemy, bossPattern, get LVL() { return LV; }, applyTimeOfDay, get pet() { return pet; }, villagers, zones, chooseClass, checkAch, playerAttack, CAM, setCamMode, useSkill, cycleLock, get lockT() { return lockT; }, corpses, skillCd, questEvent, makeQuestOffers, claimQuest, get trail() { return trail; }, spawnDrop, bossIntro, LEGENDS, applyLoadout, ascend, gainParagon, GUARDIANS, season, minions, remains, initOnline, ONLINE, submitBoard, get drops() { return drops; } } };
+return { models: MODELS, modelDefs: MODEL_DEFS, tagLimbs, get S() { return S; }, get RUN() { return RUN; }, get P() { return P; }, get LV() { return LV; }, enemies, renderer, startDelve, begin, freshHero, openPanel, closePanel, loadDungeon, get ready() { return levelReady; }, perf, debug: { THREE, SET, camera, perfTick, biomeOf, bossDress, modelBoss, makeCreature, makeHero, weaponMesh, dailyCode, partyJoin, partyLeave, get camZoom() { return camZoom; }, PHOTO, haptic, damageEnemy, parseRiftCode, setTouchMode, returnToTown, afterGear, DBG, stick, interacts, interact, usePotion, get skillCd() { return skillCd; }, isPaused, snapCamera, nextFloor, loadTown, rollCaravan, startRift, startArena, die, gainXP, hurtPlayer, calcStats, xpNeed, ARCH, BIOMES, genItem, makeSetItem, scene, sun, hemi, sky, walkable, spawnEnemy, bossPattern, get LVL() { return LV; }, applyTimeOfDay, get pet() { return pet; }, villagers, zones, chooseClass, checkAch, playerAttack, CAM, setCamMode, useSkill, cycleLock, get lockT() { return lockT; }, corpses, skillCd, questEvent, makeQuestOffers, claimQuest, get trail() { return trail; }, spawnDrop, bossIntro, LEGENDS, applyLoadout, ascend, gainParagon, GUARDIANS, season, minions, remains, initOnline, ONLINE, submitBoard, get drops() { return drops; } } };
 };
