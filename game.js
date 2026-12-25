@@ -1332,7 +1332,7 @@ const MODELS = (() => {
   function pump() {
     while (io && busy < 2 && waiting.length) {
       const name = waiting.shift(); busy++;
-      io.load(io.base + (MODEL_DEFS[name].file || name) + '.glb').then((g) => { got.set(name, prep(name, g)); }, (err) => { failed.add(name); console.warn('Hearthdeep: model ' + name + ' did not load; the code-built one stays.', err && err.message); })
+      io.load((io.far && io.far.names.includes(MODEL_DEFS[name].file || name) ? io.far.base : io.base) + (MODEL_DEFS[name].file || name) + '.glb').then((g) => { got.set(name, prep(name, g)); }, (err) => { failed.add(name); console.warn('Hearthdeep: model ' + name + ' did not load; the code-built one stays.', err && err.message); })
         .then(() => {
           busy--; pending.delete(name);
           // nothing loads and two have failed: the models cannot be reached from here (offline, a blocked host), so stop asking
@@ -1342,6 +1342,7 @@ const MODELS = (() => {
     }
   }
   function load(name, first) {
+    if (first && pending.has(name)) { const i = waiting.indexOf(name); if (i > 0) { waiting.splice(i, 1); waiting.unshift(name); } } // already queued: move it to the front
     if (!on() || !MODEL_LIST.includes(name) || got.has(name) || pending.has(name) || failed.has(name)) return;
     pending.add(name); if (first) waiting.unshift(name); else waiting.push(name);
     pump();
@@ -1357,7 +1358,7 @@ const MODELS = (() => {
     if (MODELS.onLoad) MODELS.onLoad(name);
   }
   return {
-    attach(o) { io = o; pump(); },
+    attach(o) { io = o; pump(); }, // o.far = { base, names }: files a small package leaves out and fetches from the hosted site instead
     get(name, first) { if (!on()) return null; const m = got.get(name); if (!m) load(name, first); return m || null; },
     has: (name) => on() && got.has(name),
     later(name, g, swap) { if (on() && pending.has(name)) { if (swaps.length > 400) swaps.splice(0, 200); swaps.push({ name, g, swap }); } },
@@ -4003,7 +4004,7 @@ function populate() {
 }
 function loadDungeon(depth) {
   clearWorld(); spinners = [];
-  MODELS.get('boss_' + biomeOf(depth).id); // start fetching this biome's rigged boss, if it has one, floors before the fight
+  MODELS.get('boss_' + biomeOf(depth).id, depth % 5 === 0); // fetch this biome's boss model floors before the fight; on the boss floor itself it jumps the queue
   bossRef = null; $('#bossBar').hidden = true;
   LV = RUN.mode === 'arena' ? genArena(depth) : seededLevel(() => genDungeon(depth)); RUN.depth = depth; RUN.phoenixUsed = false; RUN.shrine = null; RUN.ambush = null;
   releaseLock();
