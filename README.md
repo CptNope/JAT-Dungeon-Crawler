@@ -34,7 +34,7 @@ No download, no account. Keyboard and mouse, gamepad or touch. Installs to a pho
 - **Play online with friends.** Start a party, share its five-letter code, and up to eight of you walk the village together and dive into the same rift. Online leaderboards for the Daily Rift, the Weekly Rift and the deepest descent, with a ghost of the fastest run to race. Every rift also has a code: seal one and the game offers a challenge link, and anyone who opens it plays the same floors and the same foes. No account needed.
 - **Built for everyone.** Colour-blind palettes, four interface sizes, reduce-motion, three difficulties, full key rebinding and screen-reader roles.
 
-It is about 7,300 lines of plain JavaScript on [three.js](https://threejs.org/) r186 with no other dependencies and no build tooling beyond a shell script. Every texture, model, sound effect and piece of music is generated in code; the repository holds no art or audio files beyond the app icons.
+It is about 7,300 lines of plain JavaScript on [three.js](https://threejs.org/) r186 with no other dependencies and no build tooling beyond a shell script. Every texture, sound effect and piece of music is generated in code, and so is the world: walls, props, weapons and effects. The creatures and heroes are painted models (see [Painted models](#painted-models)), and each one still has its code-built twin, which the game falls back to whenever a model is missing or switched off.
 
 ## Support Hearthdeep
 
@@ -163,7 +163,7 @@ node tools/capture-media.mjs tools/capture-scenes.json   # press screenshots and
 
 Every push and pull request runs the build and the smoke test in GitHub Actions; the build step fails if the committed build is out of date with `src/`.
 
-`vendor/three.module.js` and `vendor/three.core.js` are the official three.js r186 builds minified with esbuild (`esbuild three.core.js --minify --format=esm --legal-comments=inline`), which cuts the engine download from about 417 KB to about 196 KB compressed.
+`vendor/three.module.js` and `vendor/three.core.js` are the official three.js r186 builds minified with esbuild (`esbuild three.core.js --minify --format=esm --legal-comments=inline`), which cuts the engine download from about 417 KB to about 196 KB compressed. `vendor/three.gltf.js` is three's glTF loader and `SkeletonUtils.clone` bundled the same way (47 KB), pointed at the vendored engine so the game and the loader share one copy of three.js.
 
 ### Layout
 
@@ -172,6 +172,7 @@ src/            game source (edit these)
   1-data.js     items, affixes, enemies, biomes, recipes, home upgrades, stats
   1b-meta.js    classes, talents, sets, gems, the deeper biomes, achievements
   2-render.js   renderer, quality presets, HDR post-processing, procedural textures, materials, sky, particles
+  2b-models.js  painted models: loading, limb tagging, swapping code-built creatures for them
   3-world.js    creature, hero and weapon models, first-person viewmodel, level generation
   3b-visuals.js dungeon and town construction, torch lights
   4-entities.js enemies, AI, bosses, projectiles, telegraphs, combat, loot
@@ -197,11 +198,13 @@ src/            game source (edit these)
   head.html / body.html
 build.sh        assembles game.js, index.html, sw.js and dist/hearthdeep.html
 tools/          autoplay bot, headless smoke test, press capture, itch.io packaging
+tools/models/   raw TRELLIS.2 model -> game model (rebake.py, pack.mjs, make.sh)
+models/         the painted creature, hero and boss models (.glb, about 190 KB each)
 server/         Laravel API for leaderboards and parties (optional)
 wordpress/      WordPress plugin: the [hearthdeep] shortcode
 press/          press kit: fact sheet, screenshots, gameplay GIF, share image
 manifest.webmanifest, icons/   installable web app
-vendor/         three.js r186 (MIT, see THREE-LICENSE)
+vendor/         three.js r186 and its glTF loader (MIT, see THREE-LICENSE)
 ```
 
 ### Testing
@@ -209,6 +212,29 @@ vendor/         three.js r186 (MIT, see THREE-LICENSE)
 `tools/autoplay-bot.js` is an autoplay bot used for testing: paste it into the browser console on a running game, then call `startBot('mage', [['delve', 1, 120], ['rift', 2, 90], ['pit', 0, 60]])` (each phase is a mode, a depth or tier, a number of seconds and an optional level to raise the hero to). It fights, drinks, explores, takes stairs and seals rifts while logging errors, softlocks, deaths and frame times; `botReport()` prints the result and `stopBot()` hands the controls back. `hearthdeep.debug.DBG.turbo` runs extra simulation steps per frame to speed it up. Every class was run headless through delves, rifts, seeded rifts, the Pit and the depth-40 finale before release.
 
 Saves keep a backup copy and are repaired on load (bad numbers, broken items, missing fields); if the main copy is damaged the backup is restored.
+
+## Painted models
+
+The creatures, the four heroes and the first boss are painted 3D models in `models/`. The game does not wait for them: it starts with its code-built creatures, downloads the models in the background (about 4 MB in all once every kind has one; the player's own class first, a boss only when its biome is entered), and swaps each creature for its model where it stands. With **Painted models: Off** in the menu, in the single-file build while offline, or if a download fails, everything is built from code as before.
+
+**How they are made.** Each started as concept art (MOSS-Image) and became a mesh with TRELLIS.2 (Microsoft, MIT licence), both run locally in ComfyUI on a laptop GPU. A raw TRELLIS model is about 60,000 triangles with a 4K texture. `tools/models/make.sh` turns it into a game model of about 3,000 triangles and one 512-pixel WebP texture, around 190 KB:
+
+```bash
+pip install trimesh xatlas fast-simplification scipy pillow numpy
+npm i --no-save @gltf-transform/core @gltf-transform/extensions @gltf-transform/functions sharp
+tools/models/make.sh raw/m_grunt.glb grunt 1.6      # raw model, name, height in metres [triangles] [turn] [texture] [centre] [dz]
+```
+
+- `rebake.py` does not simplify the TRELLIS mesh as it stands, because that stalls at about 6,700 triangles: TRELLIS paints through thousands of tiny UV islands, and nearly every edge is a seam a simplifier will not collapse. It welds by position, decimates, unwraps the low-poly mesh afresh and repaints the new texture from the original surface.
+- `pack.mjs` converts the texture to WebP and drops unused data. It keeps skeletons and clips, so it packs the rigged boss too.
+
+**How they move.** A model has no skeleton. When it loads, `tagLimbs()` in `src/2b-models.js` gives every vertex the same limb tag and pivot the code-built creatures carry, plus a bend weight that fades the swing out across the joint, so a continuous skin bends at the hip and shoulder instead of tearing. The existing limb shader then walks it. `MODEL_DEFS` holds the few measurements each model needs (hip height, shoulder, where the arm begins, whether it wears a robe or a cape). A model is one mesh with one material: one draw call, where a code-built creature takes two or three.
+
+**How they are coloured.** One grunt model serves every biome. Its skin is painted pale, and the shader gives pale, unsaturated paint the creature's colour while saturated paint (leather, cloth, eyes) keeps its own; bright saturated paint glows. Villagers' tunics take their colours the same way. Heroes keep their paint.
+
+**Bosses** can carry a real skeleton and clips (idle, walk, cast, slam, hit, death). The Bone Regent does; the others are still built from code. `?boss=code` forces the code-built boss.
+
+To add a model: make the `.glb`, put it in `models/` under the creature's kind (`grunt`, `hero_mage`, ...), add its measurements to `MODEL_DEFS` and run `./build.sh`, which lists the files in `models/` so the game only asks for models that exist.
 
 ## Performance work
 
@@ -218,6 +244,9 @@ Applied from the `threejs-performance` skill in [CloudAI-X/threejs-skills](https
 | --- | --- |
 | **Merge static geometry** per material | Town props are baked into one mesh per material (`bakeStatic`); each creature kind is merged once and the geometry shared by every creature of that kind (`makeCreature`). A creature is 2–3 draw calls instead of 6–9. |
 | **Instancing** | Floors, walls, wall caps, torches, flames, trees and biome decoration are `InstancedMesh`es with per-instance colour. |
+| **Instances in cells** | One `InstancedMesh` is culled as a whole, so the town's trees and grass in a single mesh were all drawn, and drawn again into the sun's shadow map, whatever the camera saw. They are now split into a grid of cells (`instanced(..., { cell })`), and only cells in view are drawn. |
+| **A lighter backdrop** | Trees past the first two rows of the forest use 20-triangle crowns instead of 80 and cast no shadows; grass under the deep forest is sparse. Together with the cells this takes the town from about 379,000 triangles a frame to about 237,000 (overhead, High, headless), for about 45 more draw calls. |
+| **One draw call per creature** | A painted model is one mesh and one material. Twenty-one creatures (three each of seven kinds) cost 27 draw calls as painted models against 93 built from code, for 14% more triangles (62,000 against 54,500). |
 | **Fewer triangles** | Floor tiles are single quads (2 triangles) instead of boxes (12). |
 | **Static transforms** | Baked and instanced scenery uses `matrixAutoUpdate = false`. |
 | **No transparent double-sided draws** | Attack arcs are single-sided; telegraph and projectile materials are cached and reused. |
@@ -250,7 +279,7 @@ The [press kit](press/) has a fact sheet, screenshots, the gameplay GIF and the 
 
 ## Credits
 
-Made by [Jeremy Anderson](https://jeremyanderson.tech/) ([@JAndersonTech](https://x.com/JAndersonTech)). Built on [three.js](https://threejs.org/) (MIT, see `vendor/THREE-LICENSE`). Performance techniques from [CloudAI-X/threejs-skills](https://github.com/CloudAI-X/threejs-skills).
+Made by [Jeremy Anderson](https://jeremyanderson.tech/) ([@JAndersonTech](https://x.com/JAndersonTech)). Built on [three.js](https://threejs.org/) (MIT, see `vendor/THREE-LICENSE`). Performance techniques from [CloudAI-X/threejs-skills](https://github.com/CloudAI-X/threejs-skills). Creature, hero and boss models were generated on the author's own PC with MOSS-Image and TRELLIS.2 in ComfyUI, then rebuilt for the game with the tools in `tools/models/`.
 
 ## License
 

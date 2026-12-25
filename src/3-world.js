@@ -15,14 +15,32 @@ function makeCreature(kind, color, eyeCol, opts = {}) {
   const T = creatureCache.get(kind);
   const g = new THREE.Group();
   const u = limbU(); u.uWalk.value = rand(0, 6);
-  // body takes a light grain map (brightened to compensate) and both take a bump map, so surfaces read as hide, cloth and iron
-  const body = limbMat(new THREE.Color(color).multiplyScalar(1.22).getHex(), { rough: opts.rough ?? 0.7, metal: opts.metal ?? 0.05, map: TEX.plaster.map, nmap: TEX.plaster.normal, ns: 0.9 }, u);
-  const dark = limbMat(new THREE.Color(color).multiplyScalar(0.45).getHex(), { rough: 0.5, metal: 0.4, nmap: TEX.brick.normal, ns: 0.35 }, u);
-  const eye = mat(eyeCol || 0xffe08a, 3);
-  const map = new Map([[ROLE_BODY, body], [ROLE_DARK, dark], [ROLE_EYE, eye], [ROLE_GLOW, mat(eyeCol || 0xb48cff, 3)]]);
-  for (const p of T.parts) { const m = new THREE.Mesh(p.geometry, map.get(p.material) || p.material); m.castShadow = m.userData.cs = p.material === ROLE_BODY || p.material === ROLE_DARK; g.add(m); } // only the bulk casts shadows
-  for (const l of T.live) { const o = new THREE.Mesh(l.geo, map.get(ROLE_GLOW)); o.position.copy(l.pos); o.scale.copy(l.scale); o.rotation.copy(l.rot); o.userData = { ...l.ud }; delete o.userData.live; g.add(o); }
-  return { g, mats: [body, dark], h: T.h, u };
+  const glow = mat(eyeCol || 0xb48cff, 3), mats = [];
+  const M = MODELS.get(kind);
+  if (M) { const me = modelMesh(M, u, color); mats.push(me.material, me.material); g.add(me); } // a painted model: one mesh, one draw call
+  else {
+    // body takes a light grain map (brightened to compensate) and both take a bump map, so surfaces read as hide, cloth and iron
+    const body = limbMat(new THREE.Color(color).multiplyScalar(1.22).getHex(), { rough: opts.rough ?? 0.7, metal: opts.metal ?? 0.05, map: TEX.plaster.map, nmap: TEX.plaster.normal, ns: 0.9 }, u);
+    const dark = limbMat(new THREE.Color(color).multiplyScalar(0.45).getHex(), { rough: 0.5, metal: 0.4, nmap: TEX.brick.normal, ns: 0.35 }, u);
+    const eye = mat(eyeCol || 0xffe08a, 3);
+    const map = new Map([[ROLE_BODY, body], [ROLE_DARK, dark], [ROLE_EYE, eye], [ROLE_GLOW, glow]]);
+    mats.push(body, dark);
+    for (const p of T.parts) { const m = new THREE.Mesh(p.geometry, map.get(p.material) || p.material); m.castShadow = m.userData.cs = p.material === ROLE_BODY || p.material === ROLE_DARK; m.userData.base = 1; g.add(m); } // only the bulk casts shadows
+    // its painted model is still downloading: when it lands, the code-built body is swapped for it where it stands
+    MODELS.later(kind, g, () => {
+      const N = MODELS.get(kind); if (!N) return;
+      const base = g.children.filter((c) => c.userData.base);
+      for (const c of base) g.remove(c);
+      const me = modelMesh(N, u, color), old = mats[0];
+      me.castShadow = base.some((c) => c.castShadow);
+      me.material.emissive.copy(old.emissive); me.material.emissiveIntensity = old.emissiveIntensity;
+      mats[0].dispose(); mats[1].dispose(); mats[0] = mats[1] = me.material;
+      if (typeof levelDisp !== 'undefined') levelDisp.push(me.material);
+      g.add(me);
+    });
+  }
+  for (const l of T.live) { const o = new THREE.Mesh(l.geo, glow); o.position.copy(l.pos); o.scale.copy(l.scale); o.rotation.copy(l.rot); o.userData = { ...l.ud }; delete o.userData.live; g.add(o); }
+  return { g, mats, h: T.h, u };
 }
 function buildCreatureTemplate(kind) {
   const g = new THREE.Group();
@@ -230,6 +248,15 @@ function makeHero(k) { // k: build another class's hero (a party member); withou
   const leather = limbMat(0x6a4630, { rough: 0.75, map: TEX.plaster.map, nmap: TEX.plaster.normal, ns: 0.8 }, u), hair = limbMat(0x2e2018, { rough: 0.9, nmap: TEX.wood.normal, ns: 0.8 }, u), gold = limbMat(0xe0aa50, { metal: 1, rough: 0.35 }, u);
   const g = new THREE.Group();
   const P = (geo, m, sx, sy, sz, x, y, z, limb, pv) => { const o = mesh(geo, m, sx, sy, sz, x, y, z); if (limb) { o.userData.limb = limb; o.userData.pivot = new THREE.Vector3(...pv); } g.add(o); return o; };
+  const M = MODELS.get('hero_' + ck, true);
+  if (M) { // a painted hero: the model, plus the same gear glows the code-built hero wears
+    if (S) addGearLook(P, u, ck);
+    const out = new THREE.Group(); out.add(modelMesh(M, u));
+    for (const p of bakeByMaterial(g)) { const m = new THREE.Mesh(p.geometry, p.material); out.add(m); }
+    const D = M.def, shoulder = new THREE.Group(); shoulder.rotation.order = 'YXZ'; shoulder.position.set(D.sh[0], D.sh[1], 0); out.add(shoulder);
+    const hand = new THREE.Group(); hand.position.set(D.hand[0] - D.sh[0], D.hand[1] - D.sh[1], D.hand[2]); hand.rotation.x = 0.5; shoulder.add(hand);
+    return { g: out, hand, shoulder, u };
+  }
   for (const s of [-1, 1]) { const L = s < 0 ? 1 : 2, pv = [s * 0.13, 0.56, 0]; P(G.box, cloth, 0.17, 0.32, 0.19, s * 0.13, 0.4, 0, L, pv); P(G.box, leather, 0.19, 0.26, 0.21, s * 0.13, 0.13, 0.01, L, pv); P(G.box, leather, 0.2, 0.06, 0.28, s * 0.13, 0.03, 0.05, L, pv); }
   P(G.box, leather, 0.5, 0.12, 0.32, 0, 0.6, 0); P(G.box, gold, 0.1, 0.08, 0.04, 0, 0.6, 0.17);
   P(G.taper, steel, 0.56, 0.5, 0.36, 0, 0.9, 0);

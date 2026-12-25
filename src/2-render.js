@@ -1,6 +1,6 @@
 // ================= settings =================
 const SET_KEY = 'hearthdeep.settings.v1';
-const SET = (() => { const d = { cam: 'top', q: 'high', sens: 1, music: true, shake: true, hints: true, slot: 0, haptics: true, motion: false, battery: false, cb: 'default', ui: 1 }; try { return Object.assign(d, JSON.parse(localStorage.getItem(SET_KEY) || '{}')); } catch (err) { return d; } })();
+const SET = (() => { const d = { cam: 'top', q: 'high', sens: 1, music: true, shake: true, hints: true, slot: 0, haptics: true, motion: false, battery: false, cb: 'default', ui: 1, models: true }; try { return Object.assign(d, JSON.parse(localStorage.getItem(SET_KEY) || '{}')); } catch (err) { return d; } })();
 function saveSettings() { try { localStorage.setItem(SET_KEY, JSON.stringify(SET)); } catch (err) { /* storage unavailable */ } }
 
 // ================= renderer, scene, camera =================
@@ -163,6 +163,7 @@ const G = {
   taper: new THREE.CylinderGeometry(0.32, 0.5, 1, 10),
   cone: new THREE.ConeGeometry(0.5, 1, 14),
   cone4: new THREE.ConeGeometry(0.5, 1, 4),
+  cone6: new THREE.ConeGeometry(0.5, 1, 6),
   oct: new THREE.OctahedronGeometry(0.5, 0),
   ico: new THREE.IcosahedronGeometry(0.5, 0),
   ico1: new THREE.IcosahedronGeometry(0.5, 1),
@@ -412,7 +413,7 @@ function worldMat(tex, color, kind, scale, o = {}) {
 }
 // Creature and hero materials: arms, legs and capes swing in the vertex shader, driven by per-entity
 // uniforms, so a whole creature stays one merged geometry per material (two or three draw calls).
-function limbU() { return { uWalk: { value: 0 }, uAmp: { value: 0 }, uArmR: { value: 0 }, uArmL: { value: 0 }, uArmRY: { value: 0 }, uRim: { value: new THREE.Color(0, 0, 0) } }; }
+function limbU() { return { uWalk: { value: 0 }, uAmp: { value: 0 }, uArmR: { value: 0 }, uArmL: { value: 0 }, uArmRY: { value: 0 }, uRim: { value: new THREE.Color(0, 0, 0) }, uTint: { value: new THREE.Color(1, 1, 1) }, uTintK: { value: 0 }, uGlow: { value: 0 } }; }
 function limbMat(color, o = {}, u) {
   const m = new THREE.MeshStandardMaterial({ color, roughness: o.rough ?? 0.72, metalness: o.metal ?? 0.05 });
   if (o.map) { m.map = o.map; }
@@ -420,13 +421,27 @@ function limbMat(color, o = {}, u) {
   if (o.emissive) { m.emissive.set(color); m.emissiveIntensity = o.emissive; }
   u = u || limbU();
   m.userData.u = u;
+  // o.model: a painted model (see 2b-models.js). Its limbs bend softly (aBend fades the swing out across a joint), its
+  // pale, unsaturated paint takes the creature's colour while saturated paint keeps its own, and bright saturated
+  // paint (eyes, runes) glows.
+  if (o.model) m.defines.HD_MODEL = '';
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u);
     // rim light: a fresnel glow on silhouettes keeps characters readable against dark rooms
-    sh.fragmentShader = 'uniform vec3 uRim;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+    sh.fragmentShader = 'uniform vec3 uRim, uTint;\nuniform float uTintK, uGlow;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      #ifdef HD_MODEL
+        float hdMx = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)), hdMn = min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b));
+        float hdSat = hdMx > 0.001 ? (hdMx - hdMn) / hdMx : 0.0;
+        vec3 hdPaint = diffuseColor.rgb;
+        float hdLum = dot(hdPaint, vec3(0.2126, 0.7152, 0.0722));
+        diffuseColor.rgb = mix(hdPaint, min(uTint * hdLum * 1.9, vec3(1.0)), (1.0 - smoothstep(0.38, 0.6, hdSat)) * uTintK);
+      #endif`).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      #ifdef HD_MODEL
+        totalEmissiveRadiance += hdPaint * smoothstep(0.8, 0.95, hdSat) * smoothstep(0.6, 0.9, hdMx) * uGlow;
+      #endif
       float hdF = 1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
       totalEmissiveRadiance += uRim * hdF * hdF * hdF * 2.2;`);
-    sh.vertexShader = 'attribute float aLimb;\nattribute vec3 aPivot;\nuniform float uWalk, uAmp, uArmR, uArmL, uArmRY;\n' + sh.vertexShader
+    sh.vertexShader = 'attribute float aLimb;\nattribute vec3 aPivot;\n#ifdef HD_MODEL\nattribute float aBend;\n#endif\nuniform float uWalk, uAmp, uArmR, uArmL, uArmRY;\n' + sh.vertexShader
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
         float hdA = 0.0; float hdS0 = sin(uWalk);
         if (aLimb > 0.5) {
@@ -436,16 +451,23 @@ function limbMat(color, o = {}, u) {
           else if (aLimb < 4.5) hdA = abs(uArmR) > 0.001 ? uArmR : hdS0 * uAmp * 0.7;
           else hdA = 0.12 + uAmp * 0.55 + sin(uWalk * 0.5) * 0.06;
         }
+        #ifdef HD_MODEL
+          hdA *= aBend;
+        #endif
         float hdC = cos(hdA), hdSn = sin(hdA);
         // the weapon arm can also swing sideways (yaw after pitch, matching an Euler 'YXZ' on the CPU)
-        float hdY = (aLimb > 3.5 && aLimb < 4.5) ? uArmRY : 0.0; float hdYC = cos(hdY), hdYS = sin(hdY);
+        float hdY = (aLimb > 3.5 && aLimb < 4.5) ? uArmRY : 0.0;
+        #ifdef HD_MODEL
+          hdY *= aBend;
+        #endif
+        float hdYC = cos(hdY), hdYS = sin(hdY);
         objectNormal = vec3(objectNormal.x, objectNormal.y * hdC - objectNormal.z * hdSn, objectNormal.y * hdSn + objectNormal.z * hdC);
         objectNormal = vec3(objectNormal.x * hdYC + objectNormal.z * hdYS, objectNormal.y, -objectNormal.x * hdYS + objectNormal.z * hdYC);`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         if (aLimb > 0.5) { vec3 hdP = transformed - aPivot; hdP = vec3(hdP.x, hdP.y * hdC - hdP.z * hdSn, hdP.y * hdSn + hdP.z * hdC);
           transformed = aPivot + vec3(hdP.x * hdYC + hdP.z * hdYS, hdP.y, -hdP.x * hdYS + hdP.z * hdYC); }`);
   };
-  m.customProgramCacheKey = () => 'hd-limb' + (o.map ? '-m' : '') + (o.nmap ? '-n' : '');
+  m.customProgramCacheKey = () => 'hd-limb' + (o.map ? '-m' : '') + (o.nmap ? '-n' : '') + (o.model ? '-p' : '');
   return m;
 }
 // the same arm angle on the CPU, for weapons held in an animated hand
