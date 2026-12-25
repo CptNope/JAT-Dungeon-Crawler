@@ -199,7 +199,7 @@ src/            game source (edit these)
 build.sh        assembles game.js, index.html, sw.js and dist/hearthdeep.html
 tools/          autoplay bot, headless smoke test, press capture, itch.io packaging
 tools/models/   raw TRELLIS.2 model -> game model (rebake.py, pack.mjs, make.sh)
-models/         the painted creature, hero and boss models (.glb, about 190 KB each)
+models/         the painted creature, hero and boss models (.glb; creatures about 190 KB, bosses about 330 KB)
 server/         Laravel API for leaderboards and parties (optional)
 wordpress/      WordPress plugin: the [hearthdeep] shortcode
 press/          press kit: fact sheet, screenshots, gameplay GIF, share image
@@ -217,7 +217,7 @@ Saves keep a backup copy and are repaired on load (bad numbers, broken items, mi
 
 ![The four heroes and twelve creature kinds, built from code above and as painted models below](press/models-before-after.jpg)
 
-The creatures, the four heroes and the first boss are painted 3D models in `models/`. The game does not wait for them: it starts with its code-built creatures, downloads the models in the background (about 4 MB in all once every kind has one; the player's own class first, a boss only when its biome is entered), and swaps each creature for its model where it stands. With **Painted models: Off** in the menu, in the single-file build while offline, or if a download fails, everything is built from code as before.
+The creatures, the four heroes and the first boss are painted 3D models in `models/`. The game does not wait for them: it starts with its code-built creatures, downloads the creature and hero models in the background (about 4 MB, the player's own class first), and a boss model (240 KB to 1 MB) only when its biome is entered, and swaps each creature for its model where it stands. With **Painted models: Off** in the menu, in the single-file build while offline, or if a download fails, everything is built from code as before.
 
 **How they are made.** Each started as concept art (MOSS-Image) and became a mesh with TRELLIS.2 (Microsoft, MIT licence), both run locally in ComfyUI on a laptop GPU. A raw TRELLIS model is about 60,000 triangles with a 4K texture. `tools/models/make.sh` turns it into a game model of about 3,000 triangles and one 512-pixel WebP texture, around 190 KB:
 
@@ -228,11 +228,14 @@ tools/models/make.sh raw/m_grunt.glb grunt 1.6      # raw model, name, height in
 ```
 
 - `rebake.py` does not simplify the TRELLIS mesh as it stands, because that stalls at about 6,700 triangles: TRELLIS paints through thousands of tiny UV islands, and nearly every edge is a seam a simplifier will not collapse. It welds by position, decimates, unwraps the low-poly mesh afresh and repaints the new texture from the original surface.
+- `rebake.py` takes a few fixes for what TRELLIS gets wrong: `--mirror` when a shield or bow lands in the wrong hand, `--ember 8,50` to relight glowing paint it baked dim (the Forge-Wyrm's lava), `--dz` to stand a model with a train or a keg over its feet, `--keep` to keep small loose pieces.
 - `pack.mjs` converts the texture to WebP and drops unused data. It keeps skeletons and clips, so it packs the rigged boss too.
 
 **How they move.** A creature or hero model has no skeleton. When it loads, `tagLimbs()` in `src/2b-models.js` gives every vertex the same limb tag and pivot the code-built creatures carry, plus a bend weight that fades the swing out across the joint, so a continuous skin bends at the hip and shoulder instead of tearing. The existing limb shader then walks it. `MODEL_DEFS` holds the few measurements each model needs (hip height, shoulder, where the arm begins, whether it wears a robe or a cape). Two-legged models grow their arms along the mesh from the shoulder, so a fist hanging by a thigh stays with its arm; four-legged ones trot in diagonal pairs and wag a tail; the skitter's legs alternate; under a robe the skirt itself sways with the stride, fading to nothing down the middle so the cloth never splits. A model is one mesh with one material: one draw call, where a code-built creature takes two or three.
 
 **How they are coloured.** One grunt model serves every biome. Its skin is painted pale, and the shader gives pale, unsaturated paint the creature's colour while saturated paint (leather, cloth, eyes) keeps its own; bright saturated paint glows. Villagers' tunics take their colours the same way. Heroes keep their paint.
+
+![The ten bosses, built from code above and as models below](press/bosses-before-after.jpg)
 
 **Bosses** each have a model of their own, named `boss_<biome>`, fetched when the biome is entered. Nine are painted models like the creatures: one mesh, walked by the limb shader, keeping the orbiting pieces of their code-built dress. The Bone Regent instead carries a real skeleton and clips (idle, walk, cast, slam, hit, death). Bosses keep their painted colours. `?boss=code` forces the code-built boss.
 

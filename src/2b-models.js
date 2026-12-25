@@ -37,7 +37,17 @@ const MODEL_DEFS = {
   hero_ranger: { rig: 'biped', hip: 0.8, leg: 0.12, sh: [0.27, 1.26], arm: 0.3, cape: -0.1, hem: 0.3, reach: 0.52, tint: 0, hand: [0.4, 0.63, 0.06] },
   hero_mage: { rig: 'biped', robe: 0.32, hip: 0.74, leg: 0.13, sh: [0.27, 1.36], arm: 0.31, armIn: 0.3, reach: 0.6, tint: 0, hand: [0.47, 0.76, 0.05] },
   hero_necro: { rig: 'biped', robe: 0.32, hip: 0.74, leg: 0.13, sh: [0.27, 1.25], arm: 0.3, armIn: 0.28, reach: 0.5, tint: 0, hand: [0.44, 0.66, 0.1] },
-  // bosses with a skeleton and clips (idle, walk, cast, slam, hit, death); see modelBoss() in 4-entities.js
+  // painted bosses: built at creature size and scaled up in the fight, keeping their own colours (tint 0)
+  boss_fungal: { rig: 'biped', hip: 0.28, leg: 0.2, sh: [0.42, 0.95], arm: 0.43, reach: 0.25, tint: 0 },
+  boss_magma: { rig: 'biped', hip: 0.42, leg: 0.25, sh: [0.5, 1.2], arm: 0.42, reach: 0.2, tint: 0, glow: 2.4 },
+  boss_frost: { rig: 'biped', hip: 0.7, leg: 0.2, sh: [0.48, 1.4], arm: 0.44, reach: 0.35, tint: 0 },
+  boss_void: { rig: 'biped', robe: 0.3, hip: 0.8, leg: 0.14, sh: [0.3, 1.28], arm: 0.36, armIn: 0.34, reach: 0.4, tint: 0, glow: 2.4 },
+  boss_drowned: { rig: 'biped', hip: 0.42, leg: 0.3, sh: [0.5, 1.2], arm: 0.45, reach: 0.18, tailZ: -0.35, tint: 0 },
+  boss_clock: { rig: 'biped', hip: 0.8, leg: 0.25, sh: [0.5, 1.45], arm: 0.42, reach: 0.4, tint: 0, metal: 0.25, rough: 0.6 },
+  boss_gilded: { rig: 'biped', hip: 0.8, leg: 0.18, sh: [0.42, 1.45], arm: 0.38, reach: 0.55, tint: 0, metal: 0.35, rough: 0.5 },
+  boss_shore: { rig: 'biped', robe: 0.3, hip: 0.8, leg: 0.14, sh: [0.2, 1.3], arm: 0.26, armIn: 0.3, reach: 0.25, tint: 0, glow: 2 },
+  boss_blood: { rig: 'biped', robe: 0.25, hip: 0.7, leg: 0.14, sh: [0.22, 1.36], arm: 0.26, armIn: 0.3, reach: 0.4, tint: 0, glow: 2.2 },
+  // a boss with a skeleton and clips (idle, walk, cast, slam, hit, death); see modelBoss() in 4-entities.js
   boss_crypt: { skel: true, file: 'regent', scale: 2.2, h: 2.3, tintCol: 0x7a3ad0 },
 };
 const MODEL_LIST = Object.keys(MODEL_DEFS).filter((n) => !MODEL_FILES || MODEL_FILES.includes(MODEL_DEFS[n].file || n));
@@ -79,6 +89,7 @@ function tagLimbs(geo, D) {
       // down the middle, so the cloth sways instead of splitting
       if (D.robe) { const wr = (1 - smooth01(D.hip - 0.15, D.hip + 0.15, y)) * smooth01(0, 0.24, ax) * D.robe; if (wr > 0.001) set(i, sx < 0 ? 1 : 2, wr, sx * D.leg, D.hip + 0.1, 0); continue; }
       // a leg bends across a band at hip height; the strip down the middle (a loincloth, a tabard) stays put
+      if (D.tailZ != null && z < D.tailZ) continue; // a tail behind the legs stays put
       const wl = (1 - smooth01(D.hip - S, D.hip + S, y)) * smooth01(0.0, D.gap ?? 0.04, ax);
       if (wl > 0.001) set(i, sx < 0 ? 1 : 2, wl, sx * D.leg, D.hip, 0);
     } else if (D.rig === 'quad') {

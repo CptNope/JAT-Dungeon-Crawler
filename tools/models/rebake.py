@@ -29,6 +29,7 @@ ap.add_argument('--samples', type=int, default=1500000)
 ap.add_argument('--centre', default='feet', choices=['feet', 'box'], help="what sits on x = 0: the point halfway between the feet (so a bow or shield on one side does not shift a biped) or the middle of the bounding box")
 ap.add_argument('--dz', type=float, default=0, help='slide the model back (+) or forward (-) by this share of its height, for one that carries something big on its back')
 ap.add_argument('--mirror', type=int, default=0, help='1 swaps left and right (a shield or bow that came out in the wrong hand)')
+ap.add_argument('--ember', default='', help='"lo,hi" hue band in degrees to relight, e.g. 8,50 for lava. TRELLIS bakes glowing paint dim; this brightens the paint in that band, most where it was brightest, so cracks glow again and the rock stays dark')
 ap.add_argument('--keep', type=float, default=0.02, help='drop loose pieces smaller than this share of the surface')
 a = ap.parse_args()
 
@@ -99,6 +100,17 @@ out[T - 1 - XY[:, 1], XY[:, 0]] = scol[best]; mask[T - 1 - XY[:, 1], XY[:, 0]] =
 # fill what is left with the nearest painted texel, so mip-maps never pull in black
 if (~mask).any():
     ii = ndimage.distance_transform_edt(~mask, return_distances=False, return_indices=True); out = out[ii[0], ii[1]]
+
+if a.ember:
+    lo, hi = [float(v) for v in a.ember.split(',')]
+    hsv = np.asarray(Image.fromarray(out.clip(0, 255).astype(np.uint8)).convert('HSV')).astype(np.float32)
+    Hh, Ss, Vv = hsv[..., 0] * 360 / 255, hsv[..., 1] / 255, hsv[..., 2] / 255
+    band = (Hh > lo) & (Hh < hi) & (Ss > 0.5)
+    if band.sum() > 50:
+        p50, p97 = np.percentile(Vv[band], [50, 97]); t = np.clip((Vv - p50) / max(p97 - p50, 1e-3), 0, 1); t = np.where(band, t * t * (3 - 2 * t), 0)
+        Vv = Vv + t * (1.0 - Vv); Ss = Ss + t * np.maximum(0.9 - Ss, 0)
+        hsv = np.stack([hsv[..., 0], Ss * 255, Vv * 255], axis=-1)
+        out = np.asarray(Image.fromarray(hsv.clip(0, 255).astype(np.uint8), 'HSV').convert('RGB')).astype(np.float32)
 
 # ---- stand, centre, turn, scale
 t0 = np.radians(a.turn); c0, s0 = np.cos(t0), np.sin(t0)

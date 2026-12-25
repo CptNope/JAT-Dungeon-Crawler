@@ -99,6 +99,10 @@ try {
   // 4b. the crypt's rigged boss was fetched on entering the crypt; spawned, it carries a skeleton and plays its clips
   await page.evaluate(() => window.stopBot());
   check(await page.evaluate(async () => { for (let i = 0; i < 300 && !hearthdeep.models.has('boss_crypt'); i++) await new Promise((r) => setTimeout(r, 100)); return hearthdeep.models.has('boss_crypt'); }), 'the Bone Regent model loads once the crypt is entered');
+  // every other boss is a painted model: fetched on demand, one tagged mesh, built by modelBoss() for its biome
+  check(await page.evaluate(async () => { const H = hearthdeep, ids = H.models.list.filter((k) => k.startsWith('boss_') && !H.modelDefs[k].skel); H.models.warm(ids);
+    for (let i = 0; i < 400 && !ids.every((k) => H.models.has(k)); i++) await new Promise((r) => setTimeout(r, 100));
+    return ids.length >= 9 && ids.every((k) => { const b = H.debug.modelBoss(k.slice(5), 0xffffff); const base = b && b.g.children.filter((o) => o.userData.base); const g = base && base[0] && base[0].geometry; return b && b.model && base.length === 1 && g.attributes.aLimb && g.attributes.aBend && !!base[0].material.map && g.index.count / 3 < 6000; }); }), 'the nine painted bosses load on demand and each is one tagged mesh under 6,000 triangles');
   check(await page.evaluate(async () => { const H = hearthdeep, e = H.debug.spawnEnemy('grunt', H.P.x + 60, H.P.z + 60, { boss: true }); await new Promise((r) => setTimeout(r, 600)); const ok = !!e.mixer && !!e.clips.idle && !!e.clips.death && e.mesh.children.length > 0; H.enemies.splice(H.enemies.indexOf(e), 1); if (e.mesh.parent) e.mesh.parent.remove(e.mesh); if (e.bar && e.bar.parent) e.bar.parent.remove(e.bar); if (e.label) e.label.el.remove(); document.querySelector('#bossBar').hidden = true; return ok; }), 'the Bone Regent spawns with its skeleton and clips');
   // 5. sealing a rift offers the challenge link and remembers the rift
   await page.evaluate(() => { window.stopBot(); const H = hearthdeep, D = H.debug; if (H.LV.type !== 'town') D.returnToTown(false); });
