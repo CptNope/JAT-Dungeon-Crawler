@@ -28,6 +28,7 @@ ap.add_argument('--turn', type=float, default=0, help='degrees about the up axis
 ap.add_argument('--samples', type=int, default=1500000)
 ap.add_argument('--centre', default='feet', choices=['feet', 'box'], help="what sits on x = 0: the point halfway between the feet (so a bow or shield on one side does not shift a biped) or the middle of the bounding box")
 ap.add_argument('--dz', type=float, default=0, help='slide the model back (+) or forward (-) by this share of its height, for one that carries something big on its back')
+ap.add_argument('--mirror', type=int, default=0, help='1 swaps left and right (a shield or bow that came out in the wrong hand)')
 ap.add_argument('--keep', type=float, default=0.02, help='drop loose pieces smaller than this share of the surface')
 a = ap.parse_args()
 
@@ -111,6 +112,7 @@ if a.centre == 'feet':  # halfway between the two feet: the lowest vertices, spl
 nv = nv - np.array([cx, nv[:, 1].min(), cz + a.dz * (nv[:, 1].max() - nv[:, 1].min())])
 nv *= a.height / nv[:, 1].max()
 
+if a.mirror: nv[:, 0] *= -1; nf = nf[:, ::-1].copy()
 res = trimesh.Trimesh(nv, nf, process=False)
 res.visual = trimesh.visual.TextureVisuals(uv=nuv, material=trimesh.visual.material.PBRMaterial(baseColorTexture=Image.fromarray(out.clip(0, 255).astype(np.uint8)), metallicFactor=0.0, roughnessFactor=0.8))
 _ = res.vertex_normals

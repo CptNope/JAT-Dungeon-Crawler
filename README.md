@@ -215,7 +215,7 @@ Saves keep a backup copy and are repaired on load (bad numbers, broken items, mi
 
 ## Painted models
 
-![The four heroes and seven creature kinds, built from code above and as painted models below](press/models-before-after.jpg)
+![The four heroes and twelve creature kinds, built from code above and as painted models below](press/models-before-after.jpg)
 
 The creatures, the four heroes and the first boss are painted 3D models in `models/`. The game does not wait for them: it starts with its code-built creatures, downloads the models in the background (about 4 MB in all once every kind has one; the player's own class first, a boss only when its biome is entered), and swaps each creature for its model where it stands. With **Painted models: Off** in the menu, in the single-file build while offline, or if a download fails, everything is built from code as before.
 
@@ -230,11 +230,11 @@ tools/models/make.sh raw/m_grunt.glb grunt 1.6      # raw model, name, height in
 - `rebake.py` does not simplify the TRELLIS mesh as it stands, because that stalls at about 6,700 triangles: TRELLIS paints through thousands of tiny UV islands, and nearly every edge is a seam a simplifier will not collapse. It welds by position, decimates, unwraps the low-poly mesh afresh and repaints the new texture from the original surface.
 - `pack.mjs` converts the texture to WebP and drops unused data. It keeps skeletons and clips, so it packs the rigged boss too.
 
-**How they move.** A model has no skeleton. When it loads, `tagLimbs()` in `src/2b-models.js` gives every vertex the same limb tag and pivot the code-built creatures carry, plus a bend weight that fades the swing out across the joint, so a continuous skin bends at the hip and shoulder instead of tearing. The existing limb shader then walks it. `MODEL_DEFS` holds the few measurements each model needs (hip height, shoulder, where the arm begins, whether it wears a robe or a cape). A model is one mesh with one material: one draw call, where a code-built creature takes two or three.
+**How they move.** A creature or hero model has no skeleton. When it loads, `tagLimbs()` in `src/2b-models.js` gives every vertex the same limb tag and pivot the code-built creatures carry, plus a bend weight that fades the swing out across the joint, so a continuous skin bends at the hip and shoulder instead of tearing. The existing limb shader then walks it. `MODEL_DEFS` holds the few measurements each model needs (hip height, shoulder, where the arm begins, whether it wears a robe or a cape). Two-legged models grow their arms along the mesh from the shoulder, so a fist hanging by a thigh stays with its arm; four-legged ones trot in diagonal pairs and wag a tail; the skitter's legs alternate. A model is one mesh with one material: one draw call, where a code-built creature takes two or three.
 
 **How they are coloured.** One grunt model serves every biome. Its skin is painted pale, and the shader gives pale, unsaturated paint the creature's colour while saturated paint (leather, cloth, eyes) keeps its own; bright saturated paint glows. Villagers' tunics take their colours the same way. Heroes keep their paint.
 
-**Bosses** can carry a real skeleton and clips (idle, walk, cast, slam, hit, death). The Bone Regent does; the others are still built from code. `?boss=code` forces the code-built boss.
+**Bosses** can carry a real skeleton and clips (idle, walk, cast, slam, hit, death). The Bone Regent does. The other nine are still their creature kind scaled up and dressed in code, so they now stand on the painted model of that kind. `?boss=code` forces the code-built boss.
 
 To add a model: make the `.glb`, put it in `models/` under the creature's kind (`grunt`, `hero_mage`, ...), add its measurements to `MODEL_DEFS` and run `./build.sh`, which lists the files in `models/` so the game only asks for models that exist.
 
@@ -248,7 +248,7 @@ Applied from the `threejs-performance` skill in [CloudAI-X/threejs-skills](https
 | **Instancing** | Floors, walls, wall caps, torches, flames, trees and biome decoration are `InstancedMesh`es with per-instance colour. |
 | **Instances in cells** | One `InstancedMesh` is culled as a whole, so the town's trees and grass in a single mesh were all drawn, and drawn again into the sun's shadow map, whatever the camera saw. They are now split into a grid of cells (`instanced(..., { cell })`), and only cells in view are drawn. |
 | **A lighter backdrop** | Trees past the first two rows of the forest use 20-triangle crowns instead of 80 and cast no shadows; grass under the deep forest is sparse. Together with the cells this takes the town from about 379,000 triangles a frame to about 237,000 (overhead, High, headless), for about 45 more draw calls. |
-| **One draw call per creature** | A painted model is one mesh and one material. Twenty-one creatures (three each of seven kinds) cost 27 draw calls as painted models against 93 built from code, for 14% more triangles (62,000 against 54,500). |
+| **One draw call per creature** | A painted model is one mesh and one material. Thirty-six creatures (three each of the twelve kinds) cost 45 draw calls as painted models against 159 built from code, for 18% more triangles (100,800 against 85,200). |
 | **Fewer triangles** | Floor tiles are single quads (2 triangles) instead of boxes (12). |
 | **Static transforms** | Baked and instanced scenery uses `matrixAutoUpdate = false`. |
 | **No transparent double-sided draws** | Attack arcs are single-sided; telegraph and projectile materials are cached and reused. |

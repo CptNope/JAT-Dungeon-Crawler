@@ -13,11 +13,12 @@
 //                vertex below the shoulder top belongs to the arm · robe: true keeps the legs still (a long skirt)
 //                back: arms start in front of this z (a keg on the back is not an arm)
 //                cape: everything behind this z and below the collar is a cape (above hem, clear of the boot heels) · reach: the lowest an arm hangs
-//   (the 'quad' and 'legs' rigs are written for the hound, leaper and skitter, whose models are not in yet)
-//   rig 'quad'   hip: leg pivot height · leg: |x| · mid: z that splits front legs from back · tail: [y, z] or none
-//   rig 'legs'   body: |x| beyond which a vertex is a leg · hip: pivot height (spiders and beetles)
+//   rig 'quad'   hip: leg pivot height · leg: |x| · mid: z that splits front legs from back · front, back: leg pivot z
+//                tail: [pivot y, z it starts behind, lowest y] or none
+//   rig 'legs'   body: |x| beyond which a vertex is a leg · hip: pivot height · band: leg spacing along z (spiders)
 //   rig 'none'   stands still (a totem)
 //   tint: how strongly pale paint takes the creature's colour (0 keeps the painted colours, as heroes do)
+//   gain: brightens that colour, for a model painted too dark to read in a dungeon · both: draw both faces
 //   hand: where the weapon hand is, for heroes
 const MODEL_DEFS = {
   grunt: { rig: 'biped', hip: 0.56, leg: 0.2, sh: [0.44, 1.2], arm: 0.39 },
@@ -25,7 +26,12 @@ const MODEL_DEFS = {
   brute: { rig: 'biped', hip: 0.42, leg: 0.26, sh: [0.55, 1.15], arm: 0.47 },
   caster: { rig: 'biped', robe: true, hip: 0.7, leg: 0.12, sh: [0.3, 1.22], arm: 0.34 },
   bomber: { rig: 'biped', hip: 0.3, leg: 0.2, sh: [0.38, 0.98], arm: 0.43, back: -0.2 },
+  summoner: { rig: 'biped', robe: true, hip: 0.8, leg: 0.12, sh: [0.26, 1.38], arm: 0.28, armIn: 0.26, reach: 0.5 },
+  warden: { rig: 'biped', hip: 0.74, leg: 0.2, sh: [0.45, 1.4], arm: 0.38, reach: 0.42, both: true },
   villager: { rig: 'biped', hip: 0.6, leg: 0.12, sh: [0.28, 1.12], arm: 0.32, reach: 0.45, tint: 0.9 },
+  skitter: { rig: 'legs', body: 0.35, hip: 0.25, band: 0.3, gain: 3.5 },
+  hound: { rig: 'quad', hip: 0.52, leg: 0.12, mid: -0.05, front: 0.3, back: -0.42, tail: [0.62, -0.57, 0.18] },
+  leaper: { rig: 'quad', hip: 0.3, leg: 0.4, mid: 0.1, front: 0.45, back: -0.35, gapIn: 0.18, gap: 0.28 },
   totem: { rig: 'none' },
   hero_warrior: { rig: 'biped', hip: 0.84, leg: 0.13, sh: [0.3, 1.3], arm: 0.29, cape: -0.1, hem: 0.27, reach: 0.6, tint: 0, hand: [0.46, 0.76, 0.05] },
   hero_ranger: { rig: 'biped', hip: 0.8, leg: 0.12, sh: [0.27, 1.26], arm: 0.3, cape: -0.1, hem: 0.3, reach: 0.52, tint: 0, hand: [0.4, 0.63, 0.06] },
@@ -74,8 +80,8 @@ function tagLimbs(geo, D) {
       const wl = (1 - smooth01(D.hip - S, D.hip + S, y)) * smooth01(0.0, D.gap ?? 0.04, ax);
       if (wl > 0.001) set(i, sx < 0 ? 1 : 2, wl, sx * D.leg, D.hip, 0);
     } else if (D.rig === 'quad') {
-      if (D.tail && z < D.tail[1] + S && y > D.hip) { const w = 1 - smooth01(D.tail[1] - S, D.tail[1] + S, z); if (w > 0.001) { set(i, 5, w * 0.6, 0, D.tail[0], D.tail[1]); continue; } }
-      const wl = (1 - smooth01(D.hip - S, D.hip + S, y)) * smooth01(0.01, 0.05, ax);
+      if (D.tail && z < D.tail[1] + S && y > (D.tail[2] ?? D.hip)) { const w = 1 - smooth01(D.tail[1] - S, D.tail[1] + S, z); if (w > 0.001) { set(i, 5, w * 0.6, 0, D.tail[0], D.tail[1]); continue; } }
+      const wl = (1 - smooth01(D.hip - S, D.hip + S, y)) * smooth01(D.gapIn ?? 0.01, D.gap ?? 0.05, ax); // a low belly between the legs stays put
       // diagonal pairs share a tag, so the walk reads as a trot
       if (wl > 0.001) { const front = z > D.mid; set(i, (sx < 0) === front ? 1 : 2, wl, sx * D.leg, D.hip, front ? (D.front ?? 0.3) : (D.back ?? -0.3)); }
     } else if (D.rig === 'legs') {
@@ -153,9 +159,10 @@ const MODELS = (() => {
 // one mesh and one material for a painted creature or hero; u carries the walk and the colour
 function modelMesh(M, u, color) {
   const D = M.def;
-  if (color != null && (D.tint ?? 1) > 0) { u.uTint.value.set(color); u.uTintK.value = D.tint ?? 1; }
+  if (color != null && (D.tint ?? 1) > 0) { u.uTint.value.set(color).multiplyScalar(D.gain ?? 1); u.uTintK.value = D.tint ?? 1; }
   u.uGlow.value = D.glow ?? 1.6;
   const m = limbMat(0xffffff, { rough: D.rough ?? 0.8, metal: D.metal ?? 0.04, map: M.map, model: 1 }, u);
+  if (D.both) m.side = THREE.DoubleSide; // a mesh that came out with holes shows its inside instead of the room behind
   const me = new THREE.Mesh(M.geo, m);
   me.castShadow = me.userData.cs = true; me.userData.base = 1;
   return me;
