@@ -1904,7 +1904,7 @@ const MODELS = (() => {
   function pump() {
     while (io && busy < 2 && waiting.length) {
       const name = waiting.shift(); busy++;
-      io.load(io.base + (MODEL_DEFS[name].file || name) + '.glb').then((g) => { got.set(name, prep(name, g)); }, (err) => { failed.add(name); console.warn('Hearthdeep: model ' + name + ' did not load; the code-built one stays.', err && err.message); })
+      io.load((io.far && io.far.names.includes(MODEL_DEFS[name].file || name) ? io.far.base : io.base) + (MODEL_DEFS[name].file || name) + '.glb').then((g) => { got.set(name, prep(name, g)); }, (err) => { failed.add(name); console.warn('Hearthdeep: model ' + name + ' did not load; the code-built one stays.', err && err.message); })
         .then(() => {
           busy--; pending.delete(name);
           // nothing loads and two have failed: the models cannot be reached from here (offline, a blocked host), so stop asking
@@ -1929,7 +1929,7 @@ const MODELS = (() => {
     if (MODELS.onLoad) MODELS.onLoad(name);
   }
   return {
-    attach(o) { io = o; pump(); },
+    attach(o) { io = o; pump(); }, // o.far = { base, names }: files a small package leaves out and fetches from the hosted site instead
     get(name, first) { if (!on()) return null; const m = got.get(name); if (!m) load(name, first); return m || null; },
     has: (name) => on() && got.has(name),
     later(name, g, swap) { if (on() && pending.has(name)) { if (swaps.length > 400) swaps.splice(0, 200); swaps.push({ name, g, swap }); } },
