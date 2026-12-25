@@ -1914,6 +1914,7 @@ const MODELS = (() => {
     }
   }
   function load(name, first) {
+    if (first && pending.has(name)) { const i = waiting.indexOf(name); if (i > 0) { waiting.splice(i, 1); waiting.unshift(name); } } // already queued: move it to the front
     if (!on() || !MODEL_LIST.includes(name) || got.has(name) || pending.has(name) || failed.has(name)) return;
     pending.add(name); if (first) waiting.unshift(name); else waiting.push(name);
     pump();
@@ -4575,7 +4576,7 @@ function populate() {
 }
 function loadDungeon(depth) {
   clearWorld(); spinners = [];
-  MODELS.get('boss_' + biomeOf(depth).id); // start fetching this biome's rigged boss, if it has one, floors before the fight
+  MODELS.get('boss_' + biomeOf(depth).id, depth % 5 === 0); // fetch this biome's boss model floors before the fight; on the boss floor itself it jumps the queue
   bossRef = null; $('#bossBar').hidden = true;
   LV = RUN.mode === 'arena' ? genArena(depth) : seededLevel(() => genDungeon(depth)); RUN.depth = depth; RUN.phoenixUsed = false; RUN.shrine = null; RUN.ambush = null;
   releaseLock();

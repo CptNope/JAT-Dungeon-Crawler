@@ -141,6 +141,7 @@ const MODELS = (() => {
     }
   }
   function load(name, first) {
+    if (first && pending.has(name)) { const i = waiting.indexOf(name); if (i > 0) { waiting.splice(i, 1); waiting.unshift(name); } } // already queued: move it to the front
     if (!on() || !MODEL_LIST.includes(name) || got.has(name) || pending.has(name) || failed.has(name)) return;
     pending.add(name); if (first) waiting.unshift(name); else waiting.push(name);
     pump();

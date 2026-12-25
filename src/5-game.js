@@ -118,7 +118,7 @@ function populate() {
 }
 function loadDungeon(depth) {
   clearWorld(); spinners = [];
-  MODELS.get('boss_' + biomeOf(depth).id); // start fetching this biome's rigged boss, if it has one, floors before the fight
+  MODELS.get('boss_' + biomeOf(depth).id, depth % 5 === 0); // fetch this biome's boss model floors before the fight; on the boss floor itself it jumps the queue
   bossRef = null; $('#bossBar').hidden = true;
   LV = RUN.mode === 'arena' ? genArena(depth) : seededLevel(() => genDungeon(depth)); RUN.depth = depth; RUN.phoenixUsed = false; RUN.shrine = null; RUN.ambush = null;
   releaseLock();
