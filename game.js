@@ -1198,7 +1198,7 @@ function updBlobs() {
   for (const v of villagers) if (v.mesh.visible && Math.abs(v.x - P.x) < 24 && Math.abs(v.z - P.z) < 24) put(v.x, v.z, 0.4);
   blobs.count = n; blobs.instanceMatrix.needsUpdate = true;
 }
-const MODEL_FILES = ['archer','bomber','brute','caster','grunt','hero_mage','hero_necro','hero_ranger','hero_warrior','hound','leaper','regent','skitter','summoner','totem','villager','warden'];
+const MODEL_FILES = ['archer','bomber','boss_blood','boss_clock','boss_drowned','boss_frost','boss_fungal','boss_gilded','boss_magma','boss_shore','boss_void','brute','caster','grunt','hero_mage','hero_necro','hero_ranger','hero_warrior','hound','leaper','regent','skitter','summoner','totem','villager','warden'];
 // ================= painted models =================
 // Painted .glb models (TRELLIS.2 from concept art, shrunk by tools/models/shrink.mjs) stand in for the code-built
 // creatures and heroes once they have downloaded. Nothing waits for them: a creature is built from code at once and
@@ -1211,7 +1211,7 @@ const MODEL_FILES = ['archer','bomber','brute','caster','grunt','hero_mage','her
 //
 // MODEL_DEFS: sizes are metres in the model's own space (feet on y = 0, facing +z, x = 0 down the middle).
 //   rig 'biped'  hip: leg pivot height · leg: leg pivot |x| · sh: [|x|, y] shoulder pivot · arm: |x| beyond which a
-//                vertex below the shoulder top belongs to the arm · robe: true keeps the legs still (a long skirt)
+//                vertex below the shoulder top belongs to the arm · robe: how far a long skirt sways with the stride (0.3 is gentle)
 //                back: arms start in front of this z (a keg on the back is not an arm)
 //                cape: everything behind this z and below the collar is a cape (above hem, clear of the boot heels) · reach: the lowest an arm hangs
 //   rig 'quad'   hip: leg pivot height · leg: |x| · mid: z that splits front legs from back · front, back: leg pivot z
@@ -1225,10 +1225,10 @@ const MODEL_DEFS = {
   grunt: { rig: 'biped', hip: 0.56, leg: 0.2, sh: [0.44, 1.2], arm: 0.39 },
   archer: { rig: 'biped', hip: 0.85, leg: 0.12, sh: [0.24, 1.3], arm: 0.27 },
   brute: { rig: 'biped', hip: 0.42, leg: 0.26, sh: [0.55, 1.15], arm: 0.47 },
-  caster: { rig: 'biped', robe: true, hip: 0.7, leg: 0.12, sh: [0.3, 1.22], arm: 0.34 },
+  caster: { rig: 'biped', robe: 0.32, hip: 0.7, leg: 0.12, sh: [0.3, 1.22], arm: 0.34 },
   bomber: { rig: 'biped', hip: 0.3, leg: 0.2, sh: [0.38, 0.98], arm: 0.43, back: -0.2 },
-  summoner: { rig: 'biped', robe: true, hip: 0.8, leg: 0.12, sh: [0.26, 1.38], arm: 0.28, armIn: 0.26, reach: 0.5 },
-  warden: { rig: 'biped', hip: 0.74, leg: 0.2, sh: [0.45, 1.4], arm: 0.38, reach: 0.42, both: true },
+  summoner: { rig: 'biped', robe: 0.32, hip: 0.8, leg: 0.12, sh: [0.26, 1.38], arm: 0.28, armIn: 0.26, reach: 0.5 },
+  warden: { rig: 'biped', hip: 0.72, leg: 0.2, sh: [0.42, 1.36], arm: 0.35, reach: 0.4, both: true },
   villager: { rig: 'biped', hip: 0.6, leg: 0.12, sh: [0.28, 1.12], arm: 0.32, reach: 0.45, tint: 0.9 },
   skitter: { rig: 'legs', body: 0.35, hip: 0.25, band: 0.3, gain: 3.5 },
   hound: { rig: 'quad', hip: 0.52, leg: 0.12, mid: -0.05, front: 0.3, back: -0.42, tail: [0.62, -0.57, 0.18] },
@@ -1236,9 +1236,19 @@ const MODEL_DEFS = {
   totem: { rig: 'none' },
   hero_warrior: { rig: 'biped', hip: 0.84, leg: 0.13, sh: [0.3, 1.3], arm: 0.29, cape: -0.1, hem: 0.27, reach: 0.6, tint: 0, hand: [0.46, 0.76, 0.05] },
   hero_ranger: { rig: 'biped', hip: 0.8, leg: 0.12, sh: [0.27, 1.26], arm: 0.3, cape: -0.1, hem: 0.3, reach: 0.52, tint: 0, hand: [0.4, 0.63, 0.06] },
-  hero_mage: { rig: 'biped', robe: true, hip: 0.74, leg: 0.13, sh: [0.27, 1.36], arm: 0.31, armIn: 0.3, reach: 0.6, tint: 0, hand: [0.47, 0.76, 0.05] },
-  hero_necro: { rig: 'biped', robe: true, hip: 0.74, leg: 0.13, sh: [0.27, 1.25], arm: 0.3, armIn: 0.28, reach: 0.5, tint: 0, hand: [0.44, 0.66, 0.1] },
-  // bosses with a skeleton and clips (idle, walk, cast, slam, hit, death); see modelBoss() in 4-entities.js
+  hero_mage: { rig: 'biped', robe: 0.32, hip: 0.74, leg: 0.13, sh: [0.27, 1.36], arm: 0.31, armIn: 0.3, reach: 0.6, tint: 0, hand: [0.47, 0.76, 0.05] },
+  hero_necro: { rig: 'biped', robe: 0.32, hip: 0.74, leg: 0.13, sh: [0.27, 1.25], arm: 0.3, armIn: 0.28, reach: 0.5, tint: 0, hand: [0.44, 0.66, 0.1] },
+  // painted bosses: built at creature size and scaled up in the fight, keeping their own colours (tint 0)
+  boss_fungal: { rig: 'biped', hip: 0.28, leg: 0.2, sh: [0.42, 0.95], arm: 0.43, reach: 0.25, tint: 0 },
+  boss_magma: { rig: 'biped', hip: 0.42, leg: 0.25, sh: [0.5, 1.2], arm: 0.42, reach: 0.2, tint: 0, glow: 2.4 },
+  boss_frost: { rig: 'biped', hip: 0.7, leg: 0.2, sh: [0.48, 1.4], arm: 0.44, reach: 0.35, tint: 0 },
+  boss_void: { rig: 'biped', robe: 0.3, hip: 0.8, leg: 0.14, sh: [0.3, 1.28], arm: 0.36, armIn: 0.34, reach: 0.4, tint: 0, glow: 2.4 },
+  boss_drowned: { rig: 'biped', hip: 0.42, leg: 0.3, sh: [0.5, 1.2], arm: 0.45, reach: 0.18, tailZ: -0.35, tint: 0 },
+  boss_clock: { rig: 'biped', hip: 0.8, leg: 0.25, sh: [0.5, 1.45], arm: 0.42, reach: 0.4, tint: 0, metal: 0.25, rough: 0.6 },
+  boss_gilded: { rig: 'biped', hip: 0.8, leg: 0.18, sh: [0.42, 1.45], arm: 0.38, reach: 0.55, tint: 0, metal: 0.35, rough: 0.5 },
+  boss_shore: { rig: 'biped', robe: 0.3, hip: 0.8, leg: 0.14, sh: [0.2, 1.3], arm: 0.26, armIn: 0.3, reach: 0.25, tint: 0, glow: 2 },
+  boss_blood: { rig: 'biped', robe: 0.25, hip: 0.7, leg: 0.14, sh: [0.22, 1.36], arm: 0.26, armIn: 0.3, reach: 0.4, tint: 0, glow: 2.2 },
+  // a boss with a skeleton and clips (idle, walk, cast, slam, hit, death); see modelBoss() in 4-entities.js
   boss_crypt: { skel: true, file: 'regent', scale: 2.2, h: 2.3, tintCol: 0x7a3ad0 },
 };
 const MODEL_LIST = Object.keys(MODEL_DEFS).filter((n) => !MODEL_FILES || MODEL_FILES.includes(MODEL_DEFS[n].file || n));
@@ -1276,8 +1286,11 @@ function tagLimbs(geo, D) {
       }
       // a cape hangs behind the body from the shoulders and lifts as the hero runs
       if (cape[i]) { set(i, 5, smooth01(0.1, 0.5, D.sh[1] - y), 0, D.sh[1], D.cape); continue; }
-      if (D.robe) continue;
+      // under a robe the legs are hidden, so the skirt itself strides: each half swings a little, fading to nothing
+      // down the middle, so the cloth sways instead of splitting
+      if (D.robe) { const wr = (1 - smooth01(D.hip - 0.15, D.hip + 0.15, y)) * smooth01(0, 0.24, ax) * D.robe; if (wr > 0.001) set(i, sx < 0 ? 1 : 2, wr, sx * D.leg, D.hip + 0.1, 0); continue; }
       // a leg bends across a band at hip height; the strip down the middle (a loincloth, a tabard) stays put
+      if (D.tailZ != null && z < D.tailZ) continue; // a tail behind the legs stays put
       const wl = (1 - smooth01(D.hip - S, D.hip + S, y)) * smooth01(0.0, D.gap ?? 0.04, ax);
       if (wl > 0.001) set(i, sx < 0 ? 1 : 2, wl, sx * D.leg, D.hip, 0);
     } else if (D.rig === 'quad') {
@@ -1348,7 +1361,7 @@ const MODELS = (() => {
     get(name, first) { if (!on()) return null; const m = got.get(name); if (!m) load(name, first); return m || null; },
     has: (name) => on() && got.has(name),
     later(name, g, swap) { if (on() && pending.has(name)) { if (swaps.length > 400) swaps.splice(0, 200); swaps.push({ name, g, swap }); } },
-    warm(names) { for (const n of names || MODEL_LIST) if (names || !MODEL_DEFS[n].skel) load(n); }, // bosses are fetched when their biome is entered
+    warm(names) { for (const n of names || MODEL_LIST) if (names || !n.startsWith('boss_')) load(n); }, // bosses are fetched when their biome is entered
     clone: (scene) => io.clone(scene),
     get on() { return on(); },
     get count() { return got.size; },
@@ -2470,7 +2483,7 @@ function spawnEnemy(arch, x, z, o = {}) {
   }
   if (o.boss) {
     world.remove(cr.g); cr.mats.forEach((m) => m.dispose());
-    const bc = modelBoss(B.id) || makeCreature(B.boss.shape, B.boss.color, 0xffffff);
+    const bc = modelBoss(B.id, B.boss.color) || makeCreature(B.boss.shape, B.boss.color, 0xffffff);
     e.mesh = bc.g; e.mats = bc.mats; e.h = bc.h; e.u = bc.u;
     const lap = Math.floor((d - 1) / (5 * BIOMES.length)); // how many times this biome has come round
     e.boss = 1; e.name = B.boss.name + (lap ? ' ' + roman(lap + 1) : '');
@@ -2750,13 +2763,22 @@ function separate() {
   }
 }
 
-// ================= rigged boss models =================
-// A boss with a skeleton and clips (idle, walk, cast, slam, hit, death) replaces the code-built boss once its model
-// has loaded; without it the boss is built from code as before. ?boss=code forces the code-built one.
-function modelBoss(bid) {
+// ================= boss models =================
+// A boss model replaces the code-built boss once it has loaded; without it the boss is built from code as before.
+// It is either painted (one mesh, walked by the limb shader like any creature) or rigged, with a skeleton and clips
+// (idle, walk, cast, slam, hit, death). ?boss=code forces the code-built one.
+function modelBoss(bid, color) {
   if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('boss') === 'code') return null;
   const M = MODELS.get('boss_' + bid);
-  if (!M || !M.gltf) return null;
+  if (!M) return null;
+  if (!M.gltf) { // a painted boss: one mesh walked by the limb shader, keeping the orbiting pieces of its code-built dress
+    const u = limbU(); u.uWalk.value = rand(0, 6);
+    const me = modelMesh(M, u), g = new THREE.Group(), h = M.def.h ?? M.h * 0.9;
+    g.add(me);
+    const dress = new THREE.Group(); bossDress(dress, bid, h);
+    for (const c of [...dress.children]) if (c.userData.spin) g.add(c);
+    return { g, mats: [me.material, me.material], h, u, scale: M.def.scale ?? 2.4, model: true, tint: color, tintK: 0.07 };
+  }
   const D = M.def, root = MODELS.clone(M.gltf.scene), u = limbU(), conv = new Map();
   let body = null;
   root.traverse((o) => {
@@ -7926,5 +7948,5 @@ if (window.claude && window.claude.hot && window.claude.hot.ready) window.claude
 // painted models: the player's own class first, then everything else in the background
 MODELS.onLoad = (name) => { if (S && S.cls && name === 'hero_' + S.cls && P.mesh) rebuildHero(); };
 MODELS.warm();
-return { models: MODELS, modelDefs: MODEL_DEFS, tagLimbs, get S() { return S; }, get RUN() { return RUN; }, get P() { return P; }, get LV() { return LV; }, enemies, renderer, startDelve, begin, freshHero, openPanel, closePanel, loadDungeon, get ready() { return levelReady; }, perf, debug: { THREE, SET, camera, makeCreature, makeHero, weaponMesh, dailyCode, partyJoin, partyLeave, get camZoom() { return camZoom; }, PHOTO, haptic, damageEnemy, parseRiftCode, setTouchMode, returnToTown, afterGear, DBG, stick, interacts, interact, usePotion, get skillCd() { return skillCd; }, isPaused, snapCamera, nextFloor, loadTown, rollCaravan, startRift, startArena, die, gainXP, hurtPlayer, calcStats, xpNeed, ARCH, BIOMES, genItem, makeSetItem, scene, sun, hemi, sky, walkable, spawnEnemy, bossPattern, get LVL() { return LV; }, applyTimeOfDay, get pet() { return pet; }, villagers, zones, chooseClass, checkAch, playerAttack, CAM, setCamMode, useSkill, cycleLock, get lockT() { return lockT; }, corpses, skillCd, questEvent, makeQuestOffers, claimQuest, get trail() { return trail; }, spawnDrop, bossIntro, LEGENDS, applyLoadout, ascend, gainParagon, GUARDIANS, season, minions, remains, initOnline, ONLINE, submitBoard, get drops() { return drops; } } };
+return { models: MODELS, modelDefs: MODEL_DEFS, tagLimbs, get S() { return S; }, get RUN() { return RUN; }, get P() { return P; }, get LV() { return LV; }, enemies, renderer, startDelve, begin, freshHero, openPanel, closePanel, loadDungeon, get ready() { return levelReady; }, perf, debug: { THREE, SET, camera, biomeOf, bossDress, modelBoss, makeCreature, makeHero, weaponMesh, dailyCode, partyJoin, partyLeave, get camZoom() { return camZoom; }, PHOTO, haptic, damageEnemy, parseRiftCode, setTouchMode, returnToTown, afterGear, DBG, stick, interacts, interact, usePotion, get skillCd() { return skillCd; }, isPaused, snapCamera, nextFloor, loadTown, rollCaravan, startRift, startArena, die, gainXP, hurtPlayer, calcStats, xpNeed, ARCH, BIOMES, genItem, makeSetItem, scene, sun, hemi, sky, walkable, spawnEnemy, bossPattern, get LVL() { return LV; }, applyTimeOfDay, get pet() { return pet; }, villagers, zones, chooseClass, checkAch, playerAttack, CAM, setCamMode, useSkill, cycleLock, get lockT() { return lockT; }, corpses, skillCd, questEvent, makeQuestOffers, claimQuest, get trail() { return trail; }, spawnDrop, bossIntro, LEGENDS, applyLoadout, ascend, gainParagon, GUARDIANS, season, minions, remains, initOnline, ONLINE, submitBoard, get drops() { return drops; } } };
 };

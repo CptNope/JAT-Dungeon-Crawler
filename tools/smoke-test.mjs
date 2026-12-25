@@ -60,16 +60,16 @@ try {
   // 2b. painted models: every model file loads, a creature built from one is a single mesh the limb shader can walk,
   // the hero is rebuilt from the mage model, and switching them off goes back to code-built creatures
   const modelFiles = fs.readdirSync(path.join(root, 'models')).filter((f) => f.endsWith('.glb')).length;
-  const painted = () => hearthdeep.models.list.filter((k) => !hearthdeep.modelDefs[k].skel);
+  const painted = () => hearthdeep.models.list.filter((k) => !k.startsWith('boss_'));
   await page.waitForFunction(`(${painted})().every((k) => hearthdeep.models.has(k))`, null, { timeout: 60000 }).catch(() => {});
   check(await page.evaluate(`hearthdeep.models.list.length === ${modelFiles} && (${painted})().every((k) => hearthdeep.models.has(k))`), `every file in models/ is a known model (${modelFiles}) and the creatures and heroes have loaded`);
-  check(await page.evaluate(() => Object.keys(hearthdeep.modelDefs).filter((k) => !hearthdeep.modelDefs[k].skel && hearthdeep.models.has(k)).every((k) => {
+  check(await page.evaluate(() => Object.keys(hearthdeep.modelDefs).filter((k) => !k.startsWith('boss_') && hearthdeep.models.has(k)).every((k) => {
     const c = k.startsWith('hero_') ? hearthdeep.debug.makeHero(k.slice(5)) : hearthdeep.debug.makeCreature(k, 0xe8dfc4);
     const base = c.g.children.filter((o) => o.userData.base); const g = base[0] && base[0].geometry;
     return base.length === 1 && g.attributes.aLimb && g.attributes.aPivot && g.attributes.aBend && g.attributes.uv && !!base[0].material.map && g.index.count / 3 < 4200;
   })), 'each painted creature and hero is one textured mesh under 4,200 triangles with limb tags');
   check(await page.evaluate(() => !hearthdeep.models.has('hero_mage') || hearthdeep.P.mesh.children.some((o) => o.userData.base)), 'the hero wears the painted mage model');
-  check(await page.evaluate(() => hearthdeep.models.list.filter((k) => hearthdeep.modelDefs[k].skel).every((k) => !hearthdeep.models.has(k))), 'boss models wait until their biome is entered');
+  check(await page.evaluate(() => hearthdeep.models.list.filter((k) => k.startsWith('boss_')).every((k) => !hearthdeep.models.has(k))), 'boss models wait until their biome is entered');
   check(await page.evaluate(() => { const SET = hearthdeep.debug.SET; SET.models = false; const c = hearthdeep.debug.makeCreature('grunt', 0xe8dfc4); SET.models = true; return c.g.children.filter((o) => o.userData.base).length > 1 && !c.g.children[0].geometry.attributes.aBend; }), 'with painted models off, creatures are built from code');
   // 3. the challenge link filled in the code box
   for (let i = 0; i < 20; i++) { // click through the opening dialogue the way a player would
@@ -99,6 +99,10 @@ try {
   // 4b. the crypt's rigged boss was fetched on entering the crypt; spawned, it carries a skeleton and plays its clips
   await page.evaluate(() => window.stopBot());
   check(await page.evaluate(async () => { for (let i = 0; i < 300 && !hearthdeep.models.has('boss_crypt'); i++) await new Promise((r) => setTimeout(r, 100)); return hearthdeep.models.has('boss_crypt'); }), 'the Bone Regent model loads once the crypt is entered');
+  // every other boss is a painted model: fetched on demand, one tagged mesh, built by modelBoss() for its biome
+  check(await page.evaluate(async () => { const H = hearthdeep, ids = H.models.list.filter((k) => k.startsWith('boss_') && !H.modelDefs[k].skel); H.models.warm(ids);
+    for (let i = 0; i < 400 && !ids.every((k) => H.models.has(k)); i++) await new Promise((r) => setTimeout(r, 100));
+    return ids.length >= 9 && ids.every((k) => { const b = H.debug.modelBoss(k.slice(5), 0xffffff); const base = b && b.g.children.filter((o) => o.userData.base); const g = base && base[0] && base[0].geometry; return b && b.model && base.length === 1 && g.attributes.aLimb && g.attributes.aBend && !!base[0].material.map && g.index.count / 3 < 6000; }); }), 'the nine painted bosses load on demand and each is one tagged mesh under 6,000 triangles');
   check(await page.evaluate(async () => { const H = hearthdeep, e = H.debug.spawnEnemy('grunt', H.P.x + 60, H.P.z + 60, { boss: true }); await new Promise((r) => setTimeout(r, 600)); const ok = !!e.mixer && !!e.clips.idle && !!e.clips.death && e.mesh.children.length > 0; H.enemies.splice(H.enemies.indexOf(e), 1); if (e.mesh.parent) e.mesh.parent.remove(e.mesh); if (e.bar && e.bar.parent) e.bar.parent.remove(e.bar); if (e.label) e.label.el.remove(); document.querySelector('#bossBar').hidden = true; return ok; }), 'the Bone Regent spawns with its skeleton and clips');
   // 5. sealing a rift offers the challenge link and remembers the rift
   await page.evaluate(() => { window.stopBot(); const H = hearthdeep, D = H.debug; if (H.LV.type !== 'town') D.returnToTown(false); });
