@@ -215,6 +215,8 @@ Saves keep a backup copy and are repaired on load (bad numbers, broken items, mi
 
 ## Painted models
 
+![The four heroes and seven creature kinds, built from code above and as painted models below](press/models-before-after.jpg)
+
 The creatures, the four heroes and the first boss are painted 3D models in `models/`. The game does not wait for them: it starts with its code-built creatures, downloads the models in the background (about 4 MB in all once every kind has one; the player's own class first, a boss only when its biome is entered), and swaps each creature for its model where it stands. With **Painted models: Off** in the menu, in the single-file build while offline, or if a download fails, everything is built from code as before.
 
 **How they are made.** Each started as concept art (MOSS-Image) and became a mesh with TRELLIS.2 (Microsoft, MIT licence), both run locally in ComfyUI on a laptop GPU. A raw TRELLIS model is about 60,000 triangles with a 4K texture. `tools/models/make.sh` turns it into a game model of about 3,000 triangles and one 512-pixel WebP texture, around 190 KB:
