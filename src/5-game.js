@@ -149,19 +149,27 @@ function loadDungeon(depth) {
 function addChest(x, z, rich) {
   const g = new THREE.Group();
   const W = worldMats();
-  g.add(mesh(G.box, W.door, 0.95, 0.5, 0.62, 0, 0.25, 0));
+  const M = MODELS.get('prop_chest'); // the painted chest, when it has arrived; its lid is part of the one mesh and opens in the shader
+  let lidU = null, lid = null, glow = null;
+  if (M) {
+    lidU = limbU(); const me = modelMesh(M, lidU); levelDisp.push(me.material); g.add(me);
+    glow = mesh(G.box, mat(0xffc24a, 3), 0.7, 0.04, 0.42, 0, M.def.seam - 0.06, 0); glow.visible = false; g.add(glow); // the glow of what is inside, shown once the lid is up
+  } else g.add(mesh(G.box, W.door, 0.95, 0.5, 0.62, 0, 0.25, 0));
+  if (!M) {
   for (const s of [-1, 1]) g.add(mesh(G.box, W.gold, 0.08, 0.52, 0.66, s * 0.3, 0.26, 0));
   g.add(mesh(G.box, mat(0xffc24a, 3), 0.86, 0.04, 0.5, 0, 0.5, 0));
-  const lid = new THREE.Group(); lid.position.set(0, 0.5, -0.31);
+  lid = new THREE.Group(); lid.position.set(0, 0.5, -0.31);
   { const top = mesh(G.cyl, W.door, 0.3, 0.95, 0.31, 0, 0.02, 0.31); top.rotation.z = Math.PI / 2; top.scale.set(0.62, 0.95, 0.62); lid.add(top); }
   for (const s of [-1, 1]) { const b = mesh(G.cyl, W.gold, 0.66, 0.08, 0.66, s * 0.3, 0.02, 0.31); b.rotation.z = Math.PI / 2; b.scale.set(0.64, 0.08, 0.64); lid.add(b); }
   lid.add(mesh(G.box, W.gold, 0.16, 0.18, 0.06, 0, -0.05, 0.63));
   g.add(lid);
+  }
   g.traverse((o) => { o.castShadow = true; });
   g.position.set(x, 0, z); g.rotation.y = rand(-0.4, 0.4); world.add(g);
   if (rich) { g.scale.setScalar(1.25); g.add(makeFlames([{ x: -0.55, y: 0.6, z: 0.3 }, { x: 0.55, y: 0.6, z: 0.3 }])); }
   addInteract({ x, z, r: 1.4, kind: 'chest', g, verb: rich ? 'Open the altar hoard' : 'Open chest', act(o) {
-    lid.rotation.x = -1.9; o.dead = true; sfx('chest');
+    if (lidU) { lidU.uArmL.value = -1.9; glow.visible = true; } else lid.rotation.x = -1.9;
+    o.dead = true; sfx('chest');
     const d = RUN.depth, mf = ST.mf;
     spawnDrop(x, z, { gold: Math.round(randi(8, 18) * Math.pow(1.09, d) * (1 + ST.gold / 100)) });
     const n = randi(1, 2);
@@ -178,7 +186,9 @@ function addNode(x, z, kind) {
   const g = new THREE.Group();
   const c = new THREE.Color(MATS[kind].c).getHex();
   if (kind === 'herb') for (let k = 0; k < 7; k++) { const l = mesh(G.cone, mat(c), 0.16, rand(0.45, 0.8), 0.06, rand(-0.25, 0.25), 0.25, rand(-0.25, 0.25)); l.rotation.set(rand(-0.4, 0.4), rand(0, 6), rand(-0.4, 0.4)); g.add(l); }
-  else {
+  else if (MODELS.get('prop_node')) { // painted rock; its pale crystals take the material's colour
+    const me = modelMesh(MODELS.get('prop_node'), limbU(), kind === 'iron' ? 0x9aa0aa : c); levelDisp.push(me.material); me.rotation.y = rand(0, 6.28); g.add(me);
+  } else {
     g.add(mesh(G.dodec, mat(0x55525c), 1.0, 0.55, 0.85, 0, 0.18, 0));
     for (let k = 0; k < 4; k++) { const o = mesh(G.oct, kind === 'iron' ? metal(0x9aa0aa, 0.35) : mat(c, 2.6), 0.24, rand(0.4, 0.62), 0.24, rand(-0.3, 0.3), 0.42, rand(-0.25, 0.25)); o.rotation.set(rand(-0.4, 0.4), rand(0, 6), rand(-0.5, 0.5)); g.add(o); }
   }

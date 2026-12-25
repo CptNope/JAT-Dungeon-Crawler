@@ -238,6 +238,10 @@ tools/models/make.sh raw/m_grunt.glb grunt 1.6      # raw model, name, height in
 
 ![The ten bosses, built from code above and as models below](press/bosses-before-after.jpg)
 
+![Chests and an ore deposit, built from code above and as painted models below](press/props-before-after.jpg)
+
+**Props.** Chests and ore deposits are painted models too. A chest is one mesh: everything above the lid's seam is tagged at load and turns about the hinge line in the vertex shader when it is opened, and the triangles that span the seam are dropped so nothing stretches. An ore deposit's pale crystals take the colour of the material it holds.
+
 **Bosses** each have a model of their own, named `boss_<biome>`, fetched when the biome is entered. Nine are painted models like the creatures: one mesh, walked by the limb shader, keeping the orbiting pieces of their code-built dress. The Bone Regent instead carries a real skeleton and clips (idle, walk, cast, slam, hit, death). Bosses keep their painted colours. `?boss=code` forces the code-built boss.
 
 To add a model: make the `.glb`, put it in `models/` under the creature's kind (`grunt`, `hero_mage`, ...), add its measurements to `MODEL_DEFS` and run `./build.sh`, which lists the files in `models/` so the game only asks for models that exist.

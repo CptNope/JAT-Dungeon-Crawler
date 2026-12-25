@@ -99,6 +99,11 @@ try {
   // 4b. the crypt's rigged boss was fetched on entering the crypt; spawned, it carries a skeleton and plays its clips
   await page.evaluate(() => { window.stopBot(); hearthdeep.P.iframes = 1e9; }); // the hero stands still for the checks below, so nothing may kill it and end the run meanwhile
   check(await page.evaluate(async () => { for (let i = 0; i < 300 && !hearthdeep.models.has('boss_crypt'); i++) await new Promise((r) => setTimeout(r, 100)); return hearthdeep.models.has('boss_crypt'); }), 'the Bone Regent model loads once the crypt is entered');
+  // a painted chest is one mesh whose lid opens in the shader; a painted ore node is one mesh
+  check(await page.evaluate(() => { const H = hearthdeep, D = H.debug, P = H.P, n0 = D.interacts.length; if (!H.models.has('prop_chest') || !H.models.has('prop_node')) return false;
+    D.addChest(P.x + 300, P.z + 300, false); D.addNode(P.x + 302, P.z + 300, 'iron'); const c = D.interacts[n0], base = c.g.children.find((o) => o.userData.base);
+    const shut = base.material.userData.u ? base.material.userData.u.uArmL.value : 0; c.act(c); D.interacts.length = n0;
+    return !!base && !!base.material.map && base.geometry.attributes.aLimb.array.some((v) => v === 3) && c.dead === true && shut === 0; }), 'a painted chest is one mesh with a lid that opens, beside a painted ore node');
   // slow frames lower the render scale (to 0.75 only in a big window) and the canvas follows; fast frames with headroom bring it back
   check(await page.evaluate(() => { const H = hearthdeep, p = H.perf, was = p.dropped, floor = innerWidth * innerHeight > 1.6e6 ? 0.75 : 1, start = p.ratio; p.dropped = true;
     for (let i = 0; i < 60 * 8; i++) H.debug.perfTick(0.03, 2);
