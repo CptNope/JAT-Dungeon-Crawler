@@ -10,7 +10,7 @@
 //
 // MODEL_DEFS: sizes are metres in the model's own space (feet on y = 0, facing +z, x = 0 down the middle).
 //   rig 'biped'  hip: leg pivot height · leg: leg pivot |x| · sh: [|x|, y] shoulder pivot · arm: |x| beyond which a
-//                vertex below the shoulder top belongs to the arm · robe: true keeps the legs still (a long skirt)
+//                vertex below the shoulder top belongs to the arm · robe: how far a long skirt sways with the stride (0.3 is gentle)
 //                back: arms start in front of this z (a keg on the back is not an arm)
 //                cape: everything behind this z and below the collar is a cape (above hem, clear of the boot heels) · reach: the lowest an arm hangs
 //   rig 'quad'   hip: leg pivot height · leg: |x| · mid: z that splits front legs from back · front, back: leg pivot z
@@ -24,10 +24,10 @@ const MODEL_DEFS = {
   grunt: { rig: 'biped', hip: 0.56, leg: 0.2, sh: [0.44, 1.2], arm: 0.39 },
   archer: { rig: 'biped', hip: 0.85, leg: 0.12, sh: [0.24, 1.3], arm: 0.27 },
   brute: { rig: 'biped', hip: 0.42, leg: 0.26, sh: [0.55, 1.15], arm: 0.47 },
-  caster: { rig: 'biped', robe: true, hip: 0.7, leg: 0.12, sh: [0.3, 1.22], arm: 0.34 },
+  caster: { rig: 'biped', robe: 0.32, hip: 0.7, leg: 0.12, sh: [0.3, 1.22], arm: 0.34 },
   bomber: { rig: 'biped', hip: 0.3, leg: 0.2, sh: [0.38, 0.98], arm: 0.43, back: -0.2 },
-  summoner: { rig: 'biped', robe: true, hip: 0.8, leg: 0.12, sh: [0.26, 1.38], arm: 0.28, armIn: 0.26, reach: 0.5 },
-  warden: { rig: 'biped', hip: 0.74, leg: 0.2, sh: [0.45, 1.4], arm: 0.38, reach: 0.42, both: true },
+  summoner: { rig: 'biped', robe: 0.32, hip: 0.8, leg: 0.12, sh: [0.26, 1.38], arm: 0.28, armIn: 0.26, reach: 0.5 },
+  warden: { rig: 'biped', hip: 0.72, leg: 0.2, sh: [0.42, 1.36], arm: 0.35, reach: 0.4, both: true },
   villager: { rig: 'biped', hip: 0.6, leg: 0.12, sh: [0.28, 1.12], arm: 0.32, reach: 0.45, tint: 0.9 },
   skitter: { rig: 'legs', body: 0.35, hip: 0.25, band: 0.3, gain: 3.5 },
   hound: { rig: 'quad', hip: 0.52, leg: 0.12, mid: -0.05, front: 0.3, back: -0.42, tail: [0.62, -0.57, 0.18] },
@@ -35,8 +35,8 @@ const MODEL_DEFS = {
   totem: { rig: 'none' },
   hero_warrior: { rig: 'biped', hip: 0.84, leg: 0.13, sh: [0.3, 1.3], arm: 0.29, cape: -0.1, hem: 0.27, reach: 0.6, tint: 0, hand: [0.46, 0.76, 0.05] },
   hero_ranger: { rig: 'biped', hip: 0.8, leg: 0.12, sh: [0.27, 1.26], arm: 0.3, cape: -0.1, hem: 0.3, reach: 0.52, tint: 0, hand: [0.4, 0.63, 0.06] },
-  hero_mage: { rig: 'biped', robe: true, hip: 0.74, leg: 0.13, sh: [0.27, 1.36], arm: 0.31, armIn: 0.3, reach: 0.6, tint: 0, hand: [0.47, 0.76, 0.05] },
-  hero_necro: { rig: 'biped', robe: true, hip: 0.74, leg: 0.13, sh: [0.27, 1.25], arm: 0.3, armIn: 0.28, reach: 0.5, tint: 0, hand: [0.44, 0.66, 0.1] },
+  hero_mage: { rig: 'biped', robe: 0.32, hip: 0.74, leg: 0.13, sh: [0.27, 1.36], arm: 0.31, armIn: 0.3, reach: 0.6, tint: 0, hand: [0.47, 0.76, 0.05] },
+  hero_necro: { rig: 'biped', robe: 0.32, hip: 0.74, leg: 0.13, sh: [0.27, 1.25], arm: 0.3, armIn: 0.28, reach: 0.5, tint: 0, hand: [0.44, 0.66, 0.1] },
   // bosses with a skeleton and clips (idle, walk, cast, slam, hit, death); see modelBoss() in 4-entities.js
   boss_crypt: { skel: true, file: 'regent', scale: 2.2, h: 2.3, tintCol: 0x7a3ad0 },
 };
@@ -75,7 +75,9 @@ function tagLimbs(geo, D) {
       }
       // a cape hangs behind the body from the shoulders and lifts as the hero runs
       if (cape[i]) { set(i, 5, smooth01(0.1, 0.5, D.sh[1] - y), 0, D.sh[1], D.cape); continue; }
-      if (D.robe) continue;
+      // under a robe the legs are hidden, so the skirt itself strides: each half swings a little, fading to nothing
+      // down the middle, so the cloth sways instead of splitting
+      if (D.robe) { const wr = (1 - smooth01(D.hip - 0.15, D.hip + 0.15, y)) * smooth01(0, 0.24, ax) * D.robe; if (wr > 0.001) set(i, sx < 0 ? 1 : 2, wr, sx * D.leg, D.hip + 0.1, 0); continue; }
       // a leg bends across a band at hip height; the strip down the middle (a loincloth, a tabard) stays put
       const wl = (1 - smooth01(D.hip - S, D.hip + S, y)) * smooth01(0.0, D.gap ?? 0.04, ax);
       if (wl > 0.001) set(i, sx < 0 ? 1 : 2, wl, sx * D.leg, D.hip, 0);
@@ -147,7 +149,7 @@ const MODELS = (() => {
     get(name, first) { if (!on()) return null; const m = got.get(name); if (!m) load(name, first); return m || null; },
     has: (name) => on() && got.has(name),
     later(name, g, swap) { if (on() && pending.has(name)) { if (swaps.length > 400) swaps.splice(0, 200); swaps.push({ name, g, swap }); } },
-    warm(names) { for (const n of names || MODEL_LIST) if (names || !MODEL_DEFS[n].skel) load(n); }, // bosses are fetched when their biome is entered
+    warm(names) { for (const n of names || MODEL_LIST) if (names || !n.startsWith('boss_')) load(n); }, // bosses are fetched when their biome is entered
     clone: (scene) => io.clone(scene),
     get on() { return on(); },
     get count() { return got.size; },

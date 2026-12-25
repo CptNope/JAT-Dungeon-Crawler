@@ -157,7 +157,7 @@ function spawnEnemy(arch, x, z, o = {}) {
   }
   if (o.boss) {
     world.remove(cr.g); cr.mats.forEach((m) => m.dispose());
-    const bc = modelBoss(B.id) || makeCreature(B.boss.shape, B.boss.color, 0xffffff);
+    const bc = modelBoss(B.id, B.boss.color) || makeCreature(B.boss.shape, B.boss.color, 0xffffff);
     e.mesh = bc.g; e.mats = bc.mats; e.h = bc.h; e.u = bc.u;
     const lap = Math.floor((d - 1) / (5 * BIOMES.length)); // how many times this biome has come round
     e.boss = 1; e.name = B.boss.name + (lap ? ' ' + roman(lap + 1) : '');
@@ -437,13 +437,22 @@ function separate() {
   }
 }
 
-// ================= rigged boss models =================
-// A boss with a skeleton and clips (idle, walk, cast, slam, hit, death) replaces the code-built boss once its model
-// has loaded; without it the boss is built from code as before. ?boss=code forces the code-built one.
-function modelBoss(bid) {
+// ================= boss models =================
+// A boss model replaces the code-built boss once it has loaded; without it the boss is built from code as before.
+// It is either painted (one mesh, walked by the limb shader like any creature) or rigged, with a skeleton and clips
+// (idle, walk, cast, slam, hit, death). ?boss=code forces the code-built one.
+function modelBoss(bid, color) {
   if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('boss') === 'code') return null;
   const M = MODELS.get('boss_' + bid);
-  if (!M || !M.gltf) return null;
+  if (!M) return null;
+  if (!M.gltf) { // a painted boss: one mesh walked by the limb shader, keeping the orbiting pieces of its code-built dress
+    const u = limbU(); u.uWalk.value = rand(0, 6);
+    const me = modelMesh(M, u), g = new THREE.Group(), h = M.def.h ?? M.h * 0.9;
+    g.add(me);
+    const dress = new THREE.Group(); bossDress(dress, bid, h);
+    for (const c of [...dress.children]) if (c.userData.spin) g.add(c);
+    return { g, mats: [me.material, me.material], h, u, scale: M.def.scale ?? 2.4, model: true, tint: color, tintK: 0.07 };
+  }
   const D = M.def, root = MODELS.clone(M.gltf.scene), u = limbU(), conv = new Map();
   let body = null;
   root.traverse((o) => {

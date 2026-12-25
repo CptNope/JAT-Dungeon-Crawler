@@ -60,16 +60,16 @@ try {
   // 2b. painted models: every model file loads, a creature built from one is a single mesh the limb shader can walk,
   // the hero is rebuilt from the mage model, and switching them off goes back to code-built creatures
   const modelFiles = fs.readdirSync(path.join(root, 'models')).filter((f) => f.endsWith('.glb')).length;
-  const painted = () => hearthdeep.models.list.filter((k) => !hearthdeep.modelDefs[k].skel);
+  const painted = () => hearthdeep.models.list.filter((k) => !k.startsWith('boss_'));
   await page.waitForFunction(`(${painted})().every((k) => hearthdeep.models.has(k))`, null, { timeout: 60000 }).catch(() => {});
   check(await page.evaluate(`hearthdeep.models.list.length === ${modelFiles} && (${painted})().every((k) => hearthdeep.models.has(k))`), `every file in models/ is a known model (${modelFiles}) and the creatures and heroes have loaded`);
-  check(await page.evaluate(() => Object.keys(hearthdeep.modelDefs).filter((k) => !hearthdeep.modelDefs[k].skel && hearthdeep.models.has(k)).every((k) => {
+  check(await page.evaluate(() => Object.keys(hearthdeep.modelDefs).filter((k) => !k.startsWith('boss_') && hearthdeep.models.has(k)).every((k) => {
     const c = k.startsWith('hero_') ? hearthdeep.debug.makeHero(k.slice(5)) : hearthdeep.debug.makeCreature(k, 0xe8dfc4);
     const base = c.g.children.filter((o) => o.userData.base); const g = base[0] && base[0].geometry;
     return base.length === 1 && g.attributes.aLimb && g.attributes.aPivot && g.attributes.aBend && g.attributes.uv && !!base[0].material.map && g.index.count / 3 < 4200;
   })), 'each painted creature and hero is one textured mesh under 4,200 triangles with limb tags');
   check(await page.evaluate(() => !hearthdeep.models.has('hero_mage') || hearthdeep.P.mesh.children.some((o) => o.userData.base)), 'the hero wears the painted mage model');
-  check(await page.evaluate(() => hearthdeep.models.list.filter((k) => hearthdeep.modelDefs[k].skel).every((k) => !hearthdeep.models.has(k))), 'boss models wait until their biome is entered');
+  check(await page.evaluate(() => hearthdeep.models.list.filter((k) => k.startsWith('boss_')).every((k) => !hearthdeep.models.has(k))), 'boss models wait until their biome is entered');
   check(await page.evaluate(() => { const SET = hearthdeep.debug.SET; SET.models = false; const c = hearthdeep.debug.makeCreature('grunt', 0xe8dfc4); SET.models = true; return c.g.children.filter((o) => o.userData.base).length > 1 && !c.g.children[0].geometry.attributes.aBend; }), 'with painted models off, creatures are built from code');
   // 3. the challenge link filled in the code box
   for (let i = 0; i < 20; i++) { // click through the opening dialogue the way a player would
