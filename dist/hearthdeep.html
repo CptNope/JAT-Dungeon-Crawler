@@ -1770,7 +1770,7 @@ function updBlobs() {
   for (const v of villagers) if (v.mesh.visible && Math.abs(v.x - P.x) < 24 && Math.abs(v.z - P.z) < 24) put(v.x, v.z, 0.4);
   blobs.count = n; blobs.instanceMatrix.needsUpdate = true;
 }
-const MODEL_FILES = ['archer','bomber','boss_blood','boss_clock','boss_drowned','boss_frost','boss_fungal','boss_gilded','boss_magma','boss_shore','boss_void','brute','caster','grunt','hero_mage','hero_necro','hero_ranger','hero_warrior','hound','leaper','prop_chest','prop_node','regent','skitter','summoner','totem','villager','warden'];
+const MODEL_FILES = ['archer','bomber','boss_blood','boss_clock','boss_drowned','boss_frost','boss_fungal','boss_gilded','boss_magma','boss_shore','boss_void','brute','caster','grunt','hero_mage','hero_necro','hero_ranger','hero_warrior','hound','leaper','prop_chest','prop_herb','prop_node','regent','skitter','summoner','totem','villager','warden'];
 // ================= painted models =================
 // Painted .glb models (TRELLIS.2 from concept art, shrunk by tools/models/shrink.mjs) stand in for the code-built
 // creatures and heroes once they have downloaded. Nothing waits for them: a creature is built from code at once and
@@ -1811,6 +1811,7 @@ const MODEL_DEFS = {
   // props: a chest whose lid (everything above seam) opens about a hinge line at the back, and an ore deposit whose pale crystals take the material's colour
   prop_chest: { rig: 'lid', seam: 0.385, hinge: -0.34, lock: [0.14, 0.33, 0.5], tint: 0, both: true, rough: 0.7 }, // lock: the plate on the front (half width, nearest z, top) stays on the box
   prop_node: { rig: 'none', tint: 1, gain: 1.1, glow: 1 },
+  prop_herb: { rig: 'none', tint: 0, both: true },
   hero_warrior: { rig: 'biped', hip: 0.84, leg: 0.13, sh: [0.3, 1.3], arm: 0.29, cape: -0.1, hem: 0.27, reach: 0.6, tint: 0, hand: [0.46, 0.76, 0.05] },
   hero_ranger: { rig: 'biped', hip: 0.8, leg: 0.12, sh: [0.27, 1.26], arm: 0.3, cape: -0.1, hem: 0.3, reach: 0.52, tint: 0, hand: [0.4, 0.63, 0.06] },
   hero_mage: { rig: 'biped', robe: 0.32, hip: 0.74, leg: 0.13, sh: [0.27, 1.36], arm: 0.31, armIn: 0.3, reach: 0.6, tint: 0, hand: [0.47, 0.76, 0.05] },
@@ -1947,7 +1948,8 @@ const MODELS = (() => {
     get(name, first) { if (!on()) return null; const m = got.get(name); if (!m) load(name, first); return m || null; },
     has: (name) => on() && got.has(name),
     later(name, g, swap) { if (on() && pending.has(name)) { if (swaps.length > 400) swaps.splice(0, 200); swaps.push({ name, g, swap }); } },
-    warm(names) { for (const n of names || MODEL_LIST) if (names || !n.startsWith('boss_')) load(n); }, // bosses are fetched when their biome is entered
+    // bosses are fetched when their biome is entered; props go first, because a floor's chests are built once and do not swap later
+    warm(names) { for (const n of names || [...MODEL_LIST].sort((a, b) => b.startsWith('prop_') - a.startsWith('prop_'))) if (names || !n.startsWith('boss_')) load(n); },
     clone: (scene) => io.clone(scene),
     get on() { return on(); },
     get count() { return got.size; },
@@ -4656,7 +4658,8 @@ function addChest(x, z, rich) {
 function addNode(x, z, kind) {
   const g = new THREE.Group();
   const c = new THREE.Color(MATS[kind].c).getHex();
-  if (kind === 'herb') for (let k = 0; k < 7; k++) { const l = mesh(G.cone, mat(c), 0.16, rand(0.45, 0.8), 0.06, rand(-0.25, 0.25), 0.25, rand(-0.25, 0.25)); l.rotation.set(rand(-0.4, 0.4), rand(0, 6), rand(-0.4, 0.4)); g.add(l); }
+  if (kind === 'herb' && MODELS.get('prop_herb')) { const me = modelMesh(MODELS.get('prop_herb'), limbU()); levelDisp.push(me.material); me.rotation.y = rand(0, 6.28); g.add(me); }
+  else if (kind === 'herb') for (let k = 0; k < 7; k++) { const l = mesh(G.cone, mat(c), 0.16, rand(0.45, 0.8), 0.06, rand(-0.25, 0.25), 0.25, rand(-0.25, 0.25)); l.rotation.set(rand(-0.4, 0.4), rand(0, 6), rand(-0.4, 0.4)); g.add(l); }
   else if (MODELS.get('prop_node')) { // painted rock; its pale crystals take the material's colour
     const me = modelMesh(MODELS.get('prop_node'), limbU(), kind === 'iron' ? 0x9aa0aa : c); levelDisp.push(me.material); me.rotation.y = rand(0, 6.28); g.add(me);
   } else {
