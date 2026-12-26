@@ -104,6 +104,9 @@ try {
     D.addChest(P.x + 300, P.z + 300, false); D.addNode(P.x + 302, P.z + 300, 'iron'); const c = D.interacts[n0], base = c.g.children.find((o) => o.userData.base);
     const shut = base.material.userData.u ? base.material.userData.u.uArmL.value : 0; c.act(c); D.interacts.length = n0;
     return !!base && !!base.material.map && base.geometry.attributes.aLimb.array.some((v) => v === 3) && c.dead === true && shut === 0; }), 'a painted chest is one mesh with a lid that opens, beside a painted ore node');
+  // painted room dressing is one instanced mesh per kind
+  check(await page.evaluate(() => { const H = hearthdeep, T = H.debug.THREE; if (!H.models.has('prop_shelf') || !H.models.has('prop_coffin')) return false;
+    return ['prop_shelf', 'prop_coffin'].every((k) => { const M = H.models.get(k); return M && M.map && M.geo.index.count / 3 < 2000; }); }), 'the bookshelf and sarcophagus models load and are under 2,000 triangles each');
   // slow frames lower the render scale (to 0.75 only in a big window) and the canvas follows; fast frames with headroom bring it back
   check(await page.evaluate(() => { const H = hearthdeep, p = H.perf, was = p.dropped, floor = innerWidth * innerHeight > 1.6e6 ? 0.75 : 1, start = p.ratio; p.dropped = true;
     for (let i = 0; i < 60 * 8; i++) H.debug.perfTick(0.03, 2);

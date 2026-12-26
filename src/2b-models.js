@@ -39,6 +39,9 @@ const MODEL_DEFS = {
   prop_chest: { rig: 'lid', seam: 0.385, hinge: -0.34, lock: [0.14, 0.33, 0.5], tint: 0, both: true, rough: 0.7 }, // lock: the plate on the front (half width, nearest z, top) stays on the box
   prop_node: { rig: 'none', tint: 1, gain: 1.1, glow: 1 },
   prop_herb: { rig: 'none', tint: 0, both: true },
+  // room dressing, drawn as one instanced mesh per kind (see modelInstances)
+  prop_shelf: { rig: 'none', tint: 0 },
+  prop_coffin: { rig: 'none', tint: 0 },
   hero_warrior: { rig: 'biped', hip: 0.84, leg: 0.13, sh: [0.3, 1.3], arm: 0.29, cape: -0.1, hem: 0.27, reach: 0.6, tint: 0, hand: [0.46, 0.76, 0.05] },
   hero_ranger: { rig: 'biped', hip: 0.8, leg: 0.12, sh: [0.27, 1.26], arm: 0.3, cape: -0.1, hem: 0.3, reach: 0.52, tint: 0, hand: [0.4, 0.63, 0.06] },
   hero_mage: { rig: 'biped', robe: 0.32, hip: 0.74, leg: 0.13, sh: [0.27, 1.36], arm: 0.31, armIn: 0.3, reach: 0.6, tint: 0, hand: [0.47, 0.76, 0.05] },
@@ -186,6 +189,12 @@ const MODELS = (() => {
 })();
 
 // one mesh and one material for a painted creature or hero; u carries the walk and the colour
+// Many copies of one static model in a single draw call: list entries are { x, z, ry } with an optional y, s (scale) and sy (height scale).
+function modelInstances(M, list, o = {}) {
+  const m = new THREE.MeshStandardMaterial({ map: M.map, roughness: M.def.rough ?? 0.85, metalness: M.def.metal ?? 0.02 });
+  levelDisp.push(m);
+  return instanced(M.geo, m, list.map((t) => ({ x: t.x, y: t.y || 0, z: t.z, sx: t.s || 1, sy: t.sy || t.s || 1, sz: t.s || 1, ry: t.ry || 0, c: 0xffffff })), { keep: true, cast: true, ...o });
+}
 function modelMesh(M, u, color) {
   const D = M.def;
   if (color != null && (D.tint ?? 1) > 0) { u.uTint.value.set(color).multiplyScalar(D.gain ?? 1); u.uTintK.value = D.tint ?? 1; }
