@@ -1198,7 +1198,7 @@ function updBlobs() {
   for (const v of villagers) if (v.mesh.visible && Math.abs(v.x - P.x) < 24 && Math.abs(v.z - P.z) < 24) put(v.x, v.z, 0.4);
   blobs.count = n; blobs.instanceMatrix.needsUpdate = true;
 }
-const MODEL_FILES = ['archer','bomber','boss_blood','boss_clock','boss_drowned','boss_frost','boss_fungal','boss_gilded','boss_magma','boss_shore','boss_void','brute','caster','grunt','hero_mage','hero_necro','hero_ranger','hero_warrior','hound','leaper','prop_chest','prop_herb','prop_node','regent','skitter','summoner','totem','villager','warden'];
+const MODEL_FILES = ['archer','bomber','boss_blood','boss_clock','boss_drowned','boss_frost','boss_fungal','boss_gilded','boss_magma','boss_shore','boss_void','brute','caster','grunt','hero_mage','hero_necro','hero_ranger','hero_warrior','hound','leaper','prop_chest','prop_coffin','prop_herb','prop_node','prop_shelf','regent','skitter','summoner','totem','villager','warden'];
 // ================= painted models =================
 // Painted .glb models (TRELLIS.2 from concept art, shrunk by tools/models/shrink.mjs) stand in for the code-built
 // creatures and heroes once they have downloaded. Nothing waits for them: a creature is built from code at once and
@@ -1240,6 +1240,9 @@ const MODEL_DEFS = {
   prop_chest: { rig: 'lid', seam: 0.385, hinge: -0.34, lock: [0.14, 0.33, 0.5], tint: 0, both: true, rough: 0.7 }, // lock: the plate on the front (half width, nearest z, top) stays on the box
   prop_node: { rig: 'none', tint: 1, gain: 1.1, glow: 1 },
   prop_herb: { rig: 'none', tint: 0, both: true },
+  // room dressing, drawn as one instanced mesh per kind (see modelInstances)
+  prop_shelf: { rig: 'none', tint: 0 },
+  prop_coffin: { rig: 'none', tint: 0 },
   hero_warrior: { rig: 'biped', hip: 0.84, leg: 0.13, sh: [0.3, 1.3], arm: 0.29, cape: -0.1, hem: 0.27, reach: 0.6, tint: 0, hand: [0.46, 0.76, 0.05] },
   hero_ranger: { rig: 'biped', hip: 0.8, leg: 0.12, sh: [0.27, 1.26], arm: 0.3, cape: -0.1, hem: 0.3, reach: 0.52, tint: 0, hand: [0.4, 0.63, 0.06] },
   hero_mage: { rig: 'biped', robe: 0.32, hip: 0.74, leg: 0.13, sh: [0.27, 1.36], arm: 0.31, armIn: 0.3, reach: 0.6, tint: 0, hand: [0.47, 0.76, 0.05] },
@@ -1387,6 +1390,12 @@ const MODELS = (() => {
 })();
 
 // one mesh and one material for a painted creature or hero; u carries the walk and the colour
+// Many copies of one static model in a single draw call: list entries are { x, z, ry } with an optional y, s (scale) and sy (height scale).
+function modelInstances(M, list, o = {}) {
+  const m = new THREE.MeshStandardMaterial({ map: M.map, roughness: M.def.rough ?? 0.85, metalness: M.def.metal ?? 0.02 });
+  levelDisp.push(m);
+  return instanced(M.geo, m, list.map((t) => ({ x: t.x, y: t.y || 0, z: t.z, sx: t.s || 1, sy: t.sy || t.s || 1, sz: t.s || 1, ry: t.ry || 0, c: 0xffffff })), { keep: true, cast: true, ...o });
+}
 function modelMesh(M, u, color) {
   const D = M.def;
   if (color != null && (D.tint ?? 1) > 0) { u.uTint.value.set(color).multiplyScalar(D.gain ?? 1); u.uTintK.value = D.tint ?? 1; }
@@ -2279,6 +2288,7 @@ function addInteract(o) { interacts.push(o); if (o.label) addLabel(o.label, o.x,
 function dressThemedRooms() {
   const L = LV, W = worldMats(), B = biomeOf(L.depth);
   const wood = [], books = [], stone = [], glowL = [], cliffs = [], rims = [];
+  const MS = MODELS.get('prop_shelf'), MC = MODELS.get('prop_coffin'), shelves = [], coffins = []; // painted bookshelves and sarcophagi, when they have arrived
   L.floods = [];
   for (const r of L.rooms) {
     if (!r.theme) continue;
@@ -2286,6 +2296,10 @@ function dressThemedRooms() {
     if (r.theme === 'library') {
       for (const [i, j, side] of r.shelves) {
         const x = i + 0.5, z = j + 0.5, dz = side === 0 ? -0.22 : side === 2 ? 0.22 : 0, d = side === 1 ? 0.7 : 0.45;
+        if (MS) { // against a wall the shelf faces the room; a free-standing row is two shelves back to back
+          if (side === 1) { shelves.push({ x, z: z + 0.2, ry: 0, sy: 1.37 }, { x, z: z - 0.2, ry: Math.PI, sy: 1.37 }); } else shelves.push({ x, z: z + dz, ry: side === 0 ? 0 : Math.PI, sy: 1.37 }); // stretched to 1.8 m so a row still reads as a wall of books
+          continue;
+        }
         wood.push({ x, y: 1.1, z: z + dz, sx: 0.96, sy: 2.2, sz: d, c: 0x5a3a24 });
         for (let s = 0; s < 3; s++) for (let b = 0; b < 6; b++) {
           const face = side === 1 ? [-1, 1] : [side === 0 ? 1 : -1];
@@ -2295,6 +2309,7 @@ function dressThemedRooms() {
       for (let k = 0; k < 3; k++) glowL.push({ x: rand(r.x + 1.5, r.x + r.w - 1.5), y: 0.95, z: rand(r.y + 1.5, r.y + r.h - 1.5), sx: 0.08, sy: 0.12, sz: 0.08, c: glowC(0xffc070, 3.4) });
     } else if (r.theme === 'tomb') {
       for (const [x, z] of r.coffins) {
+        if (MC) { coffins.push({ x, z, ry: 0 }); glowL.push({ x: x - 1.05, y: 0.4, z, sx: 0.08, sy: 0.14, sz: 0.08, c: glowC(0xffc070, 3) }); continue; }
         stone.push({ x, y: 0.3, z, sx: 1.8, sy: 0.6, sz: 0.8, c: 0x4a463f });
         stone.push({ x, y: 0.66, z, sx: 1.95, sy: 0.12, sz: 0.92, c: 0x5e5950 });
         stone.push({ x: x + 0.3, y: 0.76, z, sx: 0.5, sy: 0.08, sz: 0.36, c: 0x3a3630 });
@@ -2332,6 +2347,8 @@ function dressThemedRooms() {
       }
     }
   }
+  if (shelves.length) modelInstances(MS, shelves);
+  if (coffins.length) modelInstances(MC, coffins);
   if (wood.length) instanced(G.box, W.decoStd, wood, { keep: true, cast: true });
   if (books.length) instanced(G.box, W.decoStd, books, { keep: true });
   if (stone.length) instanced(G.box, W.decoStd, stone, { keep: true, cast: true });

@@ -448,6 +448,7 @@ function addInteract(o) { interacts.push(o); if (o.label) addLabel(o.label, o.x,
 function dressThemedRooms() {
   const L = LV, W = worldMats(), B = biomeOf(L.depth);
   const wood = [], books = [], stone = [], glowL = [], cliffs = [], rims = [];
+  const MS = MODELS.get('prop_shelf'), MC = MODELS.get('prop_coffin'), shelves = [], coffins = []; // painted bookshelves and sarcophagi, when they have arrived
   L.floods = [];
   for (const r of L.rooms) {
     if (!r.theme) continue;
@@ -455,6 +456,10 @@ function dressThemedRooms() {
     if (r.theme === 'library') {
       for (const [i, j, side] of r.shelves) {
         const x = i + 0.5, z = j + 0.5, dz = side === 0 ? -0.22 : side === 2 ? 0.22 : 0, d = side === 1 ? 0.7 : 0.45;
+        if (MS) { // against a wall the shelf faces the room; a free-standing row is two shelves back to back
+          if (side === 1) { shelves.push({ x, z: z + 0.2, ry: 0, sy: 1.37 }, { x, z: z - 0.2, ry: Math.PI, sy: 1.37 }); } else shelves.push({ x, z: z + dz, ry: side === 0 ? 0 : Math.PI, sy: 1.37 }); // stretched to 1.8 m so a row still reads as a wall of books
+          continue;
+        }
         wood.push({ x, y: 1.1, z: z + dz, sx: 0.96, sy: 2.2, sz: d, c: 0x5a3a24 });
         for (let s = 0; s < 3; s++) for (let b = 0; b < 6; b++) {
           const face = side === 1 ? [-1, 1] : [side === 0 ? 1 : -1];
@@ -464,6 +469,7 @@ function dressThemedRooms() {
       for (let k = 0; k < 3; k++) glowL.push({ x: rand(r.x + 1.5, r.x + r.w - 1.5), y: 0.95, z: rand(r.y + 1.5, r.y + r.h - 1.5), sx: 0.08, sy: 0.12, sz: 0.08, c: glowC(0xffc070, 3.4) });
     } else if (r.theme === 'tomb') {
       for (const [x, z] of r.coffins) {
+        if (MC) { coffins.push({ x, z, ry: 0 }); glowL.push({ x: x - 1.05, y: 0.4, z, sx: 0.08, sy: 0.14, sz: 0.08, c: glowC(0xffc070, 3) }); continue; }
         stone.push({ x, y: 0.3, z, sx: 1.8, sy: 0.6, sz: 0.8, c: 0x4a463f });
         stone.push({ x, y: 0.66, z, sx: 1.95, sy: 0.12, sz: 0.92, c: 0x5e5950 });
         stone.push({ x: x + 0.3, y: 0.76, z, sx: 0.5, sy: 0.08, sz: 0.36, c: 0x3a3630 });
@@ -501,6 +507,8 @@ function dressThemedRooms() {
       }
     }
   }
+  if (shelves.length) modelInstances(MS, shelves);
+  if (coffins.length) modelInstances(MC, coffins);
   if (wood.length) instanced(G.box, W.decoStd, wood, { keep: true, cast: true });
   if (books.length) instanced(G.box, W.decoStd, books, { keep: true });
   if (stone.length) instanced(G.box, W.decoStd, stone, { keep: true, cast: true });
