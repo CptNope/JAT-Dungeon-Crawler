@@ -185,7 +185,8 @@ function addChest(x, z, rich) {
 function addNode(x, z, kind) {
   const g = new THREE.Group();
   const c = new THREE.Color(MATS[kind].c).getHex();
-  if (kind === 'herb') for (let k = 0; k < 7; k++) { const l = mesh(G.cone, mat(c), 0.16, rand(0.45, 0.8), 0.06, rand(-0.25, 0.25), 0.25, rand(-0.25, 0.25)); l.rotation.set(rand(-0.4, 0.4), rand(0, 6), rand(-0.4, 0.4)); g.add(l); }
+  if (kind === 'herb' && MODELS.get('prop_herb')) { const me = modelMesh(MODELS.get('prop_herb'), limbU()); levelDisp.push(me.material); me.rotation.y = rand(0, 6.28); g.add(me); }
+  else if (kind === 'herb') for (let k = 0; k < 7; k++) { const l = mesh(G.cone, mat(c), 0.16, rand(0.45, 0.8), 0.06, rand(-0.25, 0.25), 0.25, rand(-0.25, 0.25)); l.rotation.set(rand(-0.4, 0.4), rand(0, 6), rand(-0.4, 0.4)); g.add(l); }
   else if (MODELS.get('prop_node')) { // painted rock; its pale crystals take the material's colour
     const me = modelMesh(MODELS.get('prop_node'), limbU(), kind === 'iron' ? 0x9aa0aa : c); levelDisp.push(me.material); me.rotation.y = rand(0, 6.28); g.add(me);
   } else {
