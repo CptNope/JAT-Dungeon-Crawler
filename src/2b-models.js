@@ -18,6 +18,7 @@
 //   rig 'legs'   body: |x| beyond which a vertex is a leg · hip: pivot height · band: leg spacing along z (spiders)
 //   rig 'none'   stands still (a totem)
 //   tint: how strongly pale paint takes the creature's colour (0 keeps the painted colours, as heroes do)
+//   rig 'lid': seam (height of the lid's edge) and hinge (z of the hinge line), for a chest
 //   armK: scales how far the arms swing, for wide sleeves that would rise like a sail
 //   gain: brightens that colour, for a model painted too dark to read in a dungeon · both: draw both faces
 //   hand: where the weapon hand is, for heroes
@@ -34,6 +35,9 @@ const MODEL_DEFS = {
   hound: { rig: 'quad', hip: 0.52, leg: 0.12, mid: -0.05, front: 0.3, back: -0.42, tail: [0.62, -0.57, 0.18] },
   leaper: { rig: 'quad', hip: 0.3, leg: 0.4, mid: 0.1, front: 0.45, back: -0.35, gapIn: 0.18, gap: 0.28 },
   totem: { rig: 'none' },
+  // props: a chest whose lid (everything above seam) opens about a hinge line at the back, and an ore deposit whose pale crystals take the material's colour
+  prop_chest: { rig: 'lid', seam: 0.385, hinge: -0.34, lock: [0.14, 0.33, 0.5], tint: 0, both: true, rough: 0.7 }, // lock: the plate on the front (half width, nearest z, top) stays on the box
+  prop_node: { rig: 'none', tint: 1, gain: 1.1, glow: 1 },
   hero_warrior: { rig: 'biped', hip: 0.84, leg: 0.13, sh: [0.3, 1.3], arm: 0.29, cape: -0.1, hem: 0.27, reach: 0.6, tint: 0, hand: [0.46, 0.76, 0.05] },
   hero_ranger: { rig: 'biped', hip: 0.8, leg: 0.12, sh: [0.27, 1.26], arm: 0.3, cape: -0.1, hem: 0.3, reach: 0.52, tint: 0, hand: [0.4, 0.63, 0.06] },
   hero_mage: { rig: 'biped', robe: 0.32, hip: 0.74, leg: 0.13, sh: [0.27, 1.36], arm: 0.31, armIn: 0.3, reach: 0.6, tint: 0, hand: [0.47, 0.76, 0.05] },
@@ -102,6 +106,8 @@ function tagLimbs(geo, D) {
       const w = smooth01(D.body - S, D.body + S, ax);
       // each vertex swings round its own spot on the body's edge, so a leg sweeps forward and back; neighbours alternate
       if (w > 0.001) { const band = Math.floor((z + 4) / (D.band ?? 0.22)); set(i, (band % 2 === 0) === (sx < 0) ? 1 : 2, w * 0.7, sx * D.body, D.hip, z); }
+    } else if (D.rig === 'lid') {
+      if (y > D.seam && !(D.lock && ax < D.lock[0] && z > D.lock[1] && y < D.lock[2])) set(i, 3, 1, 0, D.seam, D.hinge); // everything above the seam turns about the hinge line at the back
     }
   }
   geo.setAttribute('aLimb', new THREE.BufferAttribute(limb, 1));
@@ -123,7 +129,13 @@ const MODELS = (() => {
     const geo = src.geometry.clone(); geo.applyMatrix4(src.matrixWorld);
     for (const k of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv'].includes(k)) geo.deleteAttribute(k);
     if (!geo.attributes.normal) geo.computeVertexNormals();
-    tagLimbs(geo, D); geo.computeBoundingBox(); geo.computeBoundingSphere();
+    tagLimbs(geo, D);
+    if (D.rig === 'lid' && geo.index) { // triangles that span the seam would stretch into sheets when the lid opens: drop them
+      const L = geo.attributes.aLimb.array, I = geo.index.array, keep = [];
+      for (let t = 0; t < I.length; t += 3) if (L[I[t]] === L[I[t + 1]] && L[I[t]] === L[I[t + 2]]) keep.push(I[t], I[t + 1], I[t + 2]);
+      geo.setIndex(keep);
+    }
+    geo.computeBoundingBox(); geo.computeBoundingSphere();
     geo.boundingSphere.radius *= 1.35; // limbs swing outside the rest pose
     const map = src.material.map || null;
     if (map) { map.anisotropy = 4; }

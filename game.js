@@ -1198,7 +1198,7 @@ function updBlobs() {
   for (const v of villagers) if (v.mesh.visible && Math.abs(v.x - P.x) < 24 && Math.abs(v.z - P.z) < 24) put(v.x, v.z, 0.4);
   blobs.count = n; blobs.instanceMatrix.needsUpdate = true;
 }
-const MODEL_FILES = ['archer','bomber','boss_blood','boss_clock','boss_drowned','boss_frost','boss_fungal','boss_gilded','boss_magma','boss_shore','boss_void','brute','caster','grunt','hero_mage','hero_necro','hero_ranger','hero_warrior','hound','leaper','regent','skitter','summoner','totem','villager','warden'];
+const MODEL_FILES = ['archer','bomber','boss_blood','boss_clock','boss_drowned','boss_frost','boss_fungal','boss_gilded','boss_magma','boss_shore','boss_void','brute','caster','grunt','hero_mage','hero_necro','hero_ranger','hero_warrior','hound','leaper','prop_chest','prop_node','regent','skitter','summoner','totem','villager','warden'];
 // ================= painted models =================
 // Painted .glb models (TRELLIS.2 from concept art, shrunk by tools/models/shrink.mjs) stand in for the code-built
 // creatures and heroes once they have downloaded. Nothing waits for them: a creature is built from code at once and
@@ -1219,6 +1219,7 @@ const MODEL_FILES = ['archer','bomber','boss_blood','boss_clock','boss_drowned',
 //   rig 'legs'   body: |x| beyond which a vertex is a leg · hip: pivot height · band: leg spacing along z (spiders)
 //   rig 'none'   stands still (a totem)
 //   tint: how strongly pale paint takes the creature's colour (0 keeps the painted colours, as heroes do)
+//   rig 'lid': seam (height of the lid's edge) and hinge (z of the hinge line), for a chest
 //   armK: scales how far the arms swing, for wide sleeves that would rise like a sail
 //   gain: brightens that colour, for a model painted too dark to read in a dungeon · both: draw both faces
 //   hand: where the weapon hand is, for heroes
@@ -1235,6 +1236,9 @@ const MODEL_DEFS = {
   hound: { rig: 'quad', hip: 0.52, leg: 0.12, mid: -0.05, front: 0.3, back: -0.42, tail: [0.62, -0.57, 0.18] },
   leaper: { rig: 'quad', hip: 0.3, leg: 0.4, mid: 0.1, front: 0.45, back: -0.35, gapIn: 0.18, gap: 0.28 },
   totem: { rig: 'none' },
+  // props: a chest whose lid (everything above seam) opens about a hinge line at the back, and an ore deposit whose pale crystals take the material's colour
+  prop_chest: { rig: 'lid', seam: 0.385, hinge: -0.34, lock: [0.14, 0.33, 0.5], tint: 0, both: true, rough: 0.7 }, // lock: the plate on the front (half width, nearest z, top) stays on the box
+  prop_node: { rig: 'none', tint: 1, gain: 1.1, glow: 1 },
   hero_warrior: { rig: 'biped', hip: 0.84, leg: 0.13, sh: [0.3, 1.3], arm: 0.29, cape: -0.1, hem: 0.27, reach: 0.6, tint: 0, hand: [0.46, 0.76, 0.05] },
   hero_ranger: { rig: 'biped', hip: 0.8, leg: 0.12, sh: [0.27, 1.26], arm: 0.3, cape: -0.1, hem: 0.3, reach: 0.52, tint: 0, hand: [0.4, 0.63, 0.06] },
   hero_mage: { rig: 'biped', robe: 0.32, hip: 0.74, leg: 0.13, sh: [0.27, 1.36], arm: 0.31, armIn: 0.3, reach: 0.6, tint: 0, hand: [0.47, 0.76, 0.05] },
@@ -1303,6 +1307,8 @@ function tagLimbs(geo, D) {
       const w = smooth01(D.body - S, D.body + S, ax);
       // each vertex swings round its own spot on the body's edge, so a leg sweeps forward and back; neighbours alternate
       if (w > 0.001) { const band = Math.floor((z + 4) / (D.band ?? 0.22)); set(i, (band % 2 === 0) === (sx < 0) ? 1 : 2, w * 0.7, sx * D.body, D.hip, z); }
+    } else if (D.rig === 'lid') {
+      if (y > D.seam && !(D.lock && ax < D.lock[0] && z > D.lock[1] && y < D.lock[2])) set(i, 3, 1, 0, D.seam, D.hinge); // everything above the seam turns about the hinge line at the back
     }
   }
   geo.setAttribute('aLimb', new THREE.BufferAttribute(limb, 1));
@@ -1324,7 +1330,13 @@ const MODELS = (() => {
     const geo = src.geometry.clone(); geo.applyMatrix4(src.matrixWorld);
     for (const k of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv'].includes(k)) geo.deleteAttribute(k);
     if (!geo.attributes.normal) geo.computeVertexNormals();
-    tagLimbs(geo, D); geo.computeBoundingBox(); geo.computeBoundingSphere();
+    tagLimbs(geo, D);
+    if (D.rig === 'lid' && geo.index) { // triangles that span the seam would stretch into sheets when the lid opens: drop them
+      const L = geo.attributes.aLimb.array, I = geo.index.array, keep = [];
+      for (let t = 0; t < I.length; t += 3) if (L[I[t]] === L[I[t + 1]] && L[I[t]] === L[I[t + 2]]) keep.push(I[t], I[t + 1], I[t + 2]);
+      geo.setIndex(keep);
+    }
+    geo.computeBoundingBox(); geo.computeBoundingSphere();
     geo.boundingSphere.radius *= 1.35; // limbs swing outside the rest pose
     const map = src.material.map || null;
     if (map) { map.anisotropy = 4; }
@@ -4036,19 +4048,27 @@ function loadDungeon(depth) {
 function addChest(x, z, rich) {
   const g = new THREE.Group();
   const W = worldMats();
-  g.add(mesh(G.box, W.door, 0.95, 0.5, 0.62, 0, 0.25, 0));
+  const M = MODELS.get('prop_chest'); // the painted chest, when it has arrived; its lid is part of the one mesh and opens in the shader
+  let lidU = null, lid = null, glow = null;
+  if (M) {
+    lidU = limbU(); const me = modelMesh(M, lidU); levelDisp.push(me.material); g.add(me);
+    glow = mesh(G.box, mat(0xffc24a, 3), 0.7, 0.04, 0.42, 0, M.def.seam - 0.06, 0); glow.visible = false; g.add(glow); // the glow of what is inside, shown once the lid is up
+  } else g.add(mesh(G.box, W.door, 0.95, 0.5, 0.62, 0, 0.25, 0));
+  if (!M) {
   for (const s of [-1, 1]) g.add(mesh(G.box, W.gold, 0.08, 0.52, 0.66, s * 0.3, 0.26, 0));
   g.add(mesh(G.box, mat(0xffc24a, 3), 0.86, 0.04, 0.5, 0, 0.5, 0));
-  const lid = new THREE.Group(); lid.position.set(0, 0.5, -0.31);
+  lid = new THREE.Group(); lid.position.set(0, 0.5, -0.31);
   { const top = mesh(G.cyl, W.door, 0.3, 0.95, 0.31, 0, 0.02, 0.31); top.rotation.z = Math.PI / 2; top.scale.set(0.62, 0.95, 0.62); lid.add(top); }
   for (const s of [-1, 1]) { const b = mesh(G.cyl, W.gold, 0.66, 0.08, 0.66, s * 0.3, 0.02, 0.31); b.rotation.z = Math.PI / 2; b.scale.set(0.64, 0.08, 0.64); lid.add(b); }
   lid.add(mesh(G.box, W.gold, 0.16, 0.18, 0.06, 0, -0.05, 0.63));
   g.add(lid);
+  }
   g.traverse((o) => { o.castShadow = true; });
   g.position.set(x, 0, z); g.rotation.y = rand(-0.4, 0.4); world.add(g);
   if (rich) { g.scale.setScalar(1.25); g.add(makeFlames([{ x: -0.55, y: 0.6, z: 0.3 }, { x: 0.55, y: 0.6, z: 0.3 }])); }
   addInteract({ x, z, r: 1.4, kind: 'chest', g, verb: rich ? 'Open the altar hoard' : 'Open chest', act(o) {
-    lid.rotation.x = -1.9; o.dead = true; sfx('chest');
+    if (lidU) { lidU.uArmL.value = -1.9; glow.visible = true; } else lid.rotation.x = -1.9;
+    o.dead = true; sfx('chest');
     const d = RUN.depth, mf = ST.mf;
     spawnDrop(x, z, { gold: Math.round(randi(8, 18) * Math.pow(1.09, d) * (1 + ST.gold / 100)) });
     const n = randi(1, 2);
@@ -4065,7 +4085,9 @@ function addNode(x, z, kind) {
   const g = new THREE.Group();
   const c = new THREE.Color(MATS[kind].c).getHex();
   if (kind === 'herb') for (let k = 0; k < 7; k++) { const l = mesh(G.cone, mat(c), 0.16, rand(0.45, 0.8), 0.06, rand(-0.25, 0.25), 0.25, rand(-0.25, 0.25)); l.rotation.set(rand(-0.4, 0.4), rand(0, 6), rand(-0.4, 0.4)); g.add(l); }
-  else {
+  else if (MODELS.get('prop_node')) { // painted rock; its pale crystals take the material's colour
+    const me = modelMesh(MODELS.get('prop_node'), limbU(), kind === 'iron' ? 0x9aa0aa : c); levelDisp.push(me.material); me.rotation.y = rand(0, 6.28); g.add(me);
+  } else {
     g.add(mesh(G.dodec, mat(0x55525c), 1.0, 0.55, 0.85, 0, 0.18, 0));
     for (let k = 0; k < 4; k++) { const o = mesh(G.oct, kind === 'iron' ? metal(0x9aa0aa, 0.35) : mat(c, 2.6), 0.24, rand(0.4, 0.62), 0.24, rand(-0.3, 0.3), 0.42, rand(-0.25, 0.25)); o.rotation.set(rand(-0.4, 0.4), rand(0, 6), rand(-0.5, 0.5)); g.add(o); }
   }
@@ -7955,5 +7977,5 @@ if (window.claude && window.claude.hot && window.claude.hot.ready) window.claude
 // painted models: the player's own class first, then everything else in the background
 MODELS.onLoad = (name) => { if (S && S.cls && name === 'hero_' + S.cls && P.mesh) rebuildHero(); };
 MODELS.warm();
-return { models: MODELS, modelDefs: MODEL_DEFS, tagLimbs, get S() { return S; }, get RUN() { return RUN; }, get P() { return P; }, get LV() { return LV; }, enemies, renderer, startDelve, begin, freshHero, openPanel, closePanel, loadDungeon, get ready() { return levelReady; }, perf, debug: { THREE, SET, camera, perfTick, biomeOf, bossDress, modelBoss, makeCreature, makeHero, weaponMesh, dailyCode, partyJoin, partyLeave, get camZoom() { return camZoom; }, PHOTO, haptic, damageEnemy, parseRiftCode, setTouchMode, returnToTown, afterGear, DBG, stick, interacts, interact, usePotion, get skillCd() { return skillCd; }, isPaused, snapCamera, nextFloor, loadTown, rollCaravan, startRift, startArena, die, gainXP, hurtPlayer, calcStats, xpNeed, ARCH, BIOMES, genItem, makeSetItem, scene, sun, hemi, sky, walkable, spawnEnemy, bossPattern, get LVL() { return LV; }, applyTimeOfDay, get pet() { return pet; }, villagers, zones, chooseClass, checkAch, playerAttack, CAM, setCamMode, useSkill, cycleLock, get lockT() { return lockT; }, corpses, skillCd, questEvent, makeQuestOffers, claimQuest, get trail() { return trail; }, spawnDrop, bossIntro, LEGENDS, applyLoadout, ascend, gainParagon, GUARDIANS, season, minions, remains, initOnline, ONLINE, submitBoard, get drops() { return drops; } } };
+return { models: MODELS, modelDefs: MODEL_DEFS, tagLimbs, get S() { return S; }, get RUN() { return RUN; }, get P() { return P; }, get LV() { return LV; }, enemies, renderer, startDelve, begin, freshHero, openPanel, closePanel, loadDungeon, get ready() { return levelReady; }, perf, debug: { THREE, SET, camera, perfTick, addChest, addNode, biomeOf, bossDress, modelBoss, makeCreature, makeHero, weaponMesh, dailyCode, partyJoin, partyLeave, get camZoom() { return camZoom; }, PHOTO, haptic, damageEnemy, parseRiftCode, setTouchMode, returnToTown, afterGear, DBG, stick, interacts, interact, usePotion, get skillCd() { return skillCd; }, isPaused, snapCamera, nextFloor, loadTown, rollCaravan, startRift, startArena, die, gainXP, hurtPlayer, calcStats, xpNeed, ARCH, BIOMES, genItem, makeSetItem, scene, sun, hemi, sky, walkable, spawnEnemy, bossPattern, get LVL() { return LV; }, applyTimeOfDay, get pet() { return pet; }, villagers, zones, chooseClass, checkAch, playerAttack, CAM, setCamMode, useSkill, cycleLock, get lockT() { return lockT; }, corpses, skillCd, questEvent, makeQuestOffers, claimQuest, get trail() { return trail; }, spawnDrop, bossIntro, LEGENDS, applyLoadout, ascend, gainParagon, GUARDIANS, season, minions, remains, initOnline, ONLINE, submitBoard, get drops() { return drops; } } };
 };
